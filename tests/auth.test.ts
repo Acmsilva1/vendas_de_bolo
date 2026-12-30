@@ -8,6 +8,8 @@ const now = Date.UTC(2026, 8, 7);
 test('cria e valida sessão administrativa assinada', () => {
   const token = createSessionToken('Admin', secret, 3600, now);
   assert.equal(verifySessionToken(token, secret, now)?.sub, 'Admin');
+  const forcedToken = createSessionToken('Admin', secret, 3600, now, true);
+  assert.equal(verifySessionToken(forcedToken, secret, now)?.mustChangePassword, true);
 });
 
 test('rejeita sessão adulterada ou expirada', () => {

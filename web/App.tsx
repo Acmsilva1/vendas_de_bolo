@@ -8,6 +8,7 @@ import { Navbar } from './components/Navbar';
 import { CakeCatalog } from './components/CakeCatalog';
 import { OrderModal } from './components/OrderModal';
 import { AdminDashboard } from './components/AdminDashboard';
+import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { CheckCircle2, AlertCircle, LockKeyhole } from 'lucide-react';
 
 const catalogWallpaper = `url("data:image/svg+xml,${encodeURIComponent(`
@@ -35,6 +36,7 @@ export const App: React.FC = () => {
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [isLoadingCakes, setIsLoadingCakes] = useState(true);
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
   const [isCheckingAdminSession, setIsCheckingAdminSession] = useState(true);
   const [loginUser, setLoginUser] = useState('Admin');
   const [loginPassword, setLoginPassword] = useState('');
@@ -85,8 +87,10 @@ export const App: React.FC = () => {
       const res = await fetch('/api/auth/session', { cache: 'no-store' });
       const data = await res.json();
       setIsAdminAuthenticated(Boolean(res.ok && data.authenticated));
+      setMustChangePassword(Boolean(res.ok && data.authenticated && data.mustChangePassword));
     } catch {
       setIsAdminAuthenticated(false);
+      setMustChangePassword(false);
     } finally {
       setIsCheckingAdminSession(false);
     }
@@ -102,18 +106,18 @@ export const App: React.FC = () => {
   }, [currentView]);
 
   useEffect(() => {
-    if (currentView === 'admin' && isAdminAuthenticated) void fetchCakes(true);
-    const refresh = () => { if (document.visibilityState === 'visible') void fetchCakes(currentView === 'admin' && isAdminAuthenticated); };
+    if (currentView === 'admin' && isAdminAuthenticated && !mustChangePassword) void fetchCakes(true);
+    const refresh = () => { if (document.visibilityState === 'visible') void fetchCakes(currentView === 'admin' && isAdminAuthenticated && !mustChangePassword); };
     const refreshInterval = window.setInterval(refresh, currentView === 'catalog' ? 3000 : 60_000);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => { window.clearInterval(refreshInterval); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
-  }, [currentView, isAdminAuthenticated]);
+  }, [currentView, isAdminAuthenticated, mustChangePassword]);
 
   const handleViewChange = (view: 'catalog' | 'admin') => {
     setCurrentView(view);
     if (view === 'catalog') fetchCakes(false);
-    if (view === 'admin' && isAdminAuthenticated) fetchCakes(true);
+    if (view === 'admin' && isAdminAuthenticated && !mustChangePassword) fetchCakes(true);
   };
 
   const handleAdminLogin = async (event: React.FormEvent) => {
@@ -130,8 +134,17 @@ export const App: React.FC = () => {
       return;
     }
     setIsAdminAuthenticated(true);
+    setMustChangePassword(Boolean(data.mustChangePassword));
     setLoginPassword('');
-    await fetchCakes(true);
+    if (!data.mustChangePassword) await fetchCakes(true);
+  };
+
+  const handleAdminPasswordChanged = () => {
+    setIsAdminAuthenticated(false);
+    setMustChangePassword(false);
+    setLoginPassword('');
+    void fetchCakes(false);
+    showToast('Senha alterada. Entre novamente com a nova senha.', 'success');
   };
 
   const handleToggleStore = async () => {
@@ -162,6 +175,7 @@ export const App: React.FC = () => {
         throw new Error('Não foi possível encerrar a sessão. Tente novamente.');
       }
       setIsAdminAuthenticated(false);
+      setMustChangePassword(false);
       setCurrentView('catalog');
       sessionStorage.removeItem('delicias-current-view');
       fetchCakes(false);
@@ -330,6 +344,15 @@ export const App: React.FC = () => {
                 <button className="w-full min-h-11 sm:min-h-0 py-3 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-semibold">Entrar</button>
               </form>
             </motion.div>
+          ) : mustChangePassword ? (
+            <motion.div
+              key="admin-first-password-change"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="max-w-md mx-auto mt-12 px-4"
+            >
+              <ChangePasswordModal required onClose={() => undefined} onChanged={handleAdminPasswordChanged} />
+            </motion.div>
           ) : (
             <motion.div
               key="admin-view"
@@ -342,12 +365,7 @@ export const App: React.FC = () => {
                 cakes={cakes}
                 onRefreshCakes={() => fetchCakes(true)}
                 onLogout={handleAdminLogout}
-                onPasswordChanged={() => {
-                  setIsAdminAuthenticated(false);
-                  setLoginPassword('');
-                  void fetchCakes(false);
-                  showToast('Senha alterada. Entre novamente com a nova senha.', 'success');
-                }}
+                onPasswordChanged={handleAdminPasswordChanged}
                 onNotify={showToast}
               />
             </motion.div>

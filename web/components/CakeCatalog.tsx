@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Cake as CakeType, CartItem } from '../types';
 import { ShoppingBag, Plus, Minus, Send, Sparkles, AlertTriangle, CheckCircle2, XCircle, Info, CakeSlice, Banknote, Motorbike } from 'lucide-react';
+import { InstallAppPrompt } from './InstallAppPrompt';
 
 interface CakeCatalogProps {
   cakes: CakeType[];
@@ -74,6 +75,8 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
           </div>
         </div>
       </motion.div>
+
+      <InstallAppPrompt />
 
       {/* Filtros de Categoria */}
       <div className="flex flex-wrap items-center gap-1.5 sm:gap-3 mb-3 sm:mb-6" role="tablist" aria-label="Categorias de itens">

@@ -90,8 +90,8 @@ export async function initDatabase(): Promise<{ isPostgres: boolean; message: st
     const config = getSupabaseConfig();
     if (config) {
       const health = await supabaseRpc<{ ok: boolean; version?: number }>(config, 'health');
-      if (!health?.ok || health.version !== 18) {
-        throw new Error('Supabase HTTPS: execute a migration 018_troca_senha_admin.sql antes de usar este backend.');
+      if (!health?.ok || health.version !== 19) {
+        throw new Error('Supabase HTTPS: execute a migration 020_troca_senha_primeiro_acesso.sql antes de usar este backend.');
       }
       if (process.env.ADMIN_INITIAL_PASSWORD) {
         await supabaseRpc(config, 'ensure_admin', {
@@ -142,7 +142,7 @@ export async function initDatabase(): Promise<{ isPostgres: boolean; message: st
     usePostgres = true;
     await runSchema(pgPool, schema);
     // The local database uses the same transactional functions as HTTPS, in its own schema.
-    for (const name of ['012_supabase_https.sql', '013_pedidos_seguros.sql', '014_reservas_temporarias.sql', '015_status_loja.sql', '016_historico_reservas.sql', '017_sessoes_admin.sql', '018_troca_senha_admin.sql', '019_reparar_cadeia_sessoes.sql']) {
+    for (const name of ['012_supabase_https.sql', '013_pedidos_seguros.sql', '014_reservas_temporarias.sql', '015_status_loja.sql', '016_historico_reservas.sql', '017_sessoes_admin.sql', '018_troca_senha_admin.sql', '019_reparar_cadeia_sessoes.sql', '020_troca_senha_primeiro_acesso.sql']) {
       const sql = (await readFile(resolve(process.cwd(), 'migrations', name), 'utf8'))
         .replaceAll('ALTER FUNCTION public.vendas_backend(text, jsonb) SET SCHEMA vendas_de_bolo;', '')
         .replaceAll('vendas_de_bolo.vendas_backend(text, jsonb) RENAME', 'vendas_de_bolo.local_backend(text, jsonb) RENAME')
@@ -169,9 +169,11 @@ async function runSchema(pool: Pool, schema: string): Promise<void> {
       nome_usuario VARCHAR(60) UNIQUE NOT NULL,
       senha_hash TEXT NOT NULL,
       ativo BOOLEAN NOT NULL DEFAULT TRUE,
+      troca_senha_obrigatoria BOOLEAN NOT NULL DEFAULT FALSE,
       criado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
       atualizado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS troca_senha_obrigatoria BOOLEAN NOT NULL DEFAULT FALSE;
     CREATE TABLE IF NOT EXISTS bolos (
       id SERIAL PRIMARY KEY,
       nome VARCHAR(150) NOT NULL,
@@ -274,6 +276,17 @@ export function isPostgresActive(): boolean {
 export async function verifyAdminCredentials(username: string, password: string): Promise<boolean> {
   const hash = await adminPasswordHash(username);
   return hash !== null && verifyPasswordHash(password, hash);
+}
+
+export async function adminPasswordChangeRequired(username: string): Promise<boolean> {
+  if (supabaseConfig) {
+    return (await supabaseRpc<boolean>(supabaseConfig, 'admin_password_change_required', { username })) === true;
+  }
+  const result = await requirePool().query(
+    'SELECT troca_senha_obrigatoria FROM usuarios WHERE lower(nome_usuario) = lower($1) AND ativo = TRUE LIMIT 1',
+    [username]
+  );
+  return result.rows[0]?.troca_senha_obrigatoria === true;
 }
 
 async function adminPasswordHash(username: string): Promise<string | null> {

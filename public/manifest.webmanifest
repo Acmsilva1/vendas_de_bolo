@@ -11,8 +11,8 @@
   "theme_color": "#db2777",
   "icons": [
     {
-      "src": "/assets/cake-card.svg",
-      "sizes": "any",
+      "src": "/assets/pwa-icon.svg",
+      "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "any"
     }

@@ -26,6 +26,7 @@ import {
   getAnnualSalesStats,
   initDatabase,
   isPostgresActive,
+  adminPasswordChangeRequired,
   updateTelegramDelivery,
   createAdminSession,
   isAdminSessionValid,
@@ -87,21 +88,30 @@ function loginAttemptKeys(req: Request, username: string): { key: string; limit:
   ];
 }
 
-async function isAdminRequest(req: Request): Promise<boolean> {
+async function getAdminSession(req: Request) {
   const token = readCookie(req.header('cookie'), sessionCookieName());
   const payload = token ? verifySessionToken(token, sessionSecret()) : null;
-  return Boolean(payload && await isAdminSessionValid(payload.sub, sessionTokenHash(token)));
+  if (!token || !payload || !await isAdminSessionValid(payload.sub, sessionTokenHash(token))) return null;
+  return { token, payload };
 }
 
-async function requireAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
-  let authenticated = false;
-  try { authenticated = await isAdminRequest(req); }
+async function isAdminRequest(req: Request) {
+  return (await getAdminSession(req)) !== null;
+}
+
+async function requireAdminAccess(req: Request, res: Response, next: NextFunction, allowPasswordChange = false): Promise<void> {
+  let session: Awaited<ReturnType<typeof getAdminSession>> = null;
+  try { session = await getAdminSession(req); }
   catch {
     res.status(503).json({ error: 'Não foi possível validar a sessão administrativa.' });
     return;
   }
-  if (!authenticated) {
+  if (!session) {
     res.status(401).json({ error: 'Acesso administrativo não autorizado.' });
+    return;
+  }
+  if (session.payload.mustChangePassword && !allowPasswordChange && req.path !== '/auth/logout') {
+    res.status(428).json({ error: 'Troque a senha temporária antes de acessar a administração.', mustChangePassword: true });
     return;
   }
   if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
@@ -113,6 +123,14 @@ async function requireAdmin(req: Request, res: Response, next: NextFunction): Pr
   }
   res.setHeader('Cache-Control', 'no-store');
   next();
+}
+
+async function requireAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
+  return requireAdminAccess(req, res, next);
+}
+
+async function requireAdminPasswordChange(req: Request, res: Response, next: NextFunction): Promise<void> {
+  return requireAdminAccess(req, res, next, true);
 }
 
 async function sendTelegramNotification(
@@ -178,7 +196,8 @@ apiRouter.post('/auth/login', requireSameOrigin, async (req: Request, res: Respo
       return;
     }
 
-    const token = createSessionToken(username, sessionSecret(), SESSION_TTL_SECONDS);
+    const mustChangePassword = await adminPasswordChangeRequired(username);
+    const token = createSessionToken(username, sessionSecret(), SESSION_TTL_SECONDS, Date.now(), mustChangePassword);
     const valid = await createAdminSession(username, password, sessionTokenHash(token), SESSION_TTL_SECONDS);
     if (!valid) {
       await Promise.all(attemptKeys.map(item => registerLoginFailure(item.key, item.limit)));
@@ -197,7 +216,7 @@ apiRouter.post('/auth/login', requireSameOrigin, async (req: Request, res: Respo
       `${sessionCookieName()}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/${secure}`
     );
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ authenticated: true, expiresIn: SESSION_TTL_SECONDS });
+    res.json({ authenticated: true, expiresIn: SESSION_TTL_SECONDS, mustChangePassword });
   } catch (err) {
     console.error('Erro no login administrativo:', err);
     res.status(503).json({ error: 'Acesso administrativo temporariamente indisponível.' });
@@ -206,7 +225,10 @@ apiRouter.post('/auth/login', requireSameOrigin, async (req: Request, res: Respo
 
 apiRouter.get('/auth/session', async (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  try { res.json({ authenticated: await isAdminRequest(req) }); }
+  try {
+    const session = await getAdminSession(req);
+    res.json({ authenticated: Boolean(session), mustChangePassword: Boolean(session?.payload.mustChangePassword) });
+  }
   catch { res.status(503).json({ authenticated: false, error: 'Não foi possível validar a sessão administrativa.' }); }
 });
 
@@ -225,7 +247,7 @@ apiRouter.post('/auth/logout', requireAdmin, async (req: Request, res: Response)
   res.status(204).end();
 });
 
-apiRouter.post('/auth/password', requireAdmin, async (req: Request, res: Response) => {
+apiRouter.post('/auth/password', requireAdminPasswordChange, async (req: Request, res: Response) => {
   const { currentPassword, newPassword, confirmPassword } = req.body || {};
   if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 256 ||
     !validNewAdminPassword(newPassword) ||

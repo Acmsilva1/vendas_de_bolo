@@ -22,6 +22,7 @@ test('troca de senha exige sessão, origem, senha atual e CAS; revoga todas as s
   const failures: string[] = [];
   const calls: any[] = [];
   let hash = hashPassword('old-fixture-password');
+  let mustChangePassword = true;
   let conflict = false;
   let blocked = false;
   let unavailable = false;
@@ -31,8 +32,9 @@ test('troca de senha exige sessão, origem, senha atual e CAS; revoga todas as s
     if (!String(input).startsWith('https://password-fixture.supabase.co/')) throw Error('External request blocked');
     const { p_operation: op, p_data: data } = JSON.parse(options.body);
     calls.push({ op, data });
-    if (op === 'health') return Response.json({ ok: true, version: 18 });
+    if (op === 'health') return Response.json({ ok: true, version: 19 });
     if (op === 'admin_hash') return Response.json(data.username === 'Admin' ? hash : null);
+    if (op === 'admin_password_change_required') return Response.json(mustChangePassword);
     if (op === 'session_create') {
       if (data.credential_hash !== hash) return Response.json(false);
       sessions.add(data.token_hash); return Response.json(true);
@@ -48,7 +50,7 @@ test('troca de senha exige sessão, origem, senha atual e CAS; revoga todas as s
       assert.match(data.token_hash, /^[a-f0-9]{64}$/);
       assert.match(data.new_hash, /^scrypt\$/);
       if (conflict || !sessions.has(data.token_hash)) return Response.json(false);
-      hash = data.new_hash; sessions.clear(); return Response.json(true);
+      hash = data.new_hash; sessions.clear(); mustChangePassword = false; return Response.json(true);
     }
     if (op === 'orders') return Response.json([]);
     return Response.json(null);
@@ -72,6 +74,9 @@ test('troca de senha exige sessão, origem, senha atual e CAS; revoga todas as s
     assert.equal((await change('')).status, 401);
     const cookie = (await login()).headers.get('set-cookie')!.split(';')[0];
     const secondCookie = (await login()).headers.get('set-cookie')!.split(';')[0];
+    const forcedSession = await nativeFetch(base + '/auth/session', { headers: { cookie } });
+    assert.deepEqual(await forcedSession.json(), { authenticated: true, mustChangePassword: true });
+    assert.equal((await access(cookie)).status, 428);
     assert.equal((await change(cookie, valid, 'https://hostile.invalid')).status, 403);
     for (const body of [{}, { ...valid, newPassword: 'Ab!12', confirmPassword: 'Ab!12' },
       { ...valid, newPassword: 'Ab!12345678', confirmPassword: 'Ab!12345678' },

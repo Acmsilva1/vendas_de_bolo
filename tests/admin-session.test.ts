@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { once } from 'node:events';
 import { hashPassword } from '../api/_db.js';
-import { createSessionToken, sessionTokenHash } from '../api/_auth.js';
+import { createSessionToken, sessionTokenHash, verifySessionToken } from '../api/_auth.js';
 
 test('sessão exige registro, revoga no logout, rotaciona no login e falha fechada', async () => {
   process.env.NODE_ENV = 'production';
@@ -14,13 +14,15 @@ test('sessão exige registro, revoga no logout, rotaciona no login e falha fecha
   const sessions = new Set<string>();
   const hash = hashPassword('fixture-password');
   let unavailable = false;
+  let mustChangePassword = false;
   globalThis.fetch = (async (input: any, options: any) => {
     if (String(input).startsWith('http://127.0.0.1:')) return nativeFetch(input, options);
     if (!String(input).startsWith('https://session-fixture.supabase.co/')) throw Error('External request blocked');
     const { p_operation: op, p_data: data } = JSON.parse(options.body);
     if (op.startsWith('session_') && unavailable) return new Response('', { status: 503 });
-    if (op === 'health') return Response.json({ ok: true, version: 18 });
+    if (op === 'health') return Response.json({ ok: true, version: 19 });
     if (op === 'admin_hash') return Response.json(hash);
+    if (op === 'admin_password_change_required') return Response.json(mustChangePassword);
     if (op === 'login_blocked') return Response.json(false);
     if (op === 'session_create') {
       assert.equal(data.credential_hash, hash);
@@ -70,6 +72,18 @@ test('sessão exige registro, revoga no logout, rotaciona no login e falha fecha
     assert.notEqual(thirdCookie, secondCookie);
     assert.equal((await access(secondCookie)).status, 401);
     assert.equal((await access(thirdCookie)).status, 200);
+    sessions.clear();
+    mustChangePassword = true;
+    const forcedLogin = await login();
+    const forcedCookie = forcedLogin.headers.get('set-cookie')!.split(';')[0];
+    assert.equal(verifySessionToken(forcedCookie.split('=').slice(1).join('='), process.env.ADMIN_SESSION_SECRET)?.mustChangePassword, true);
+    const forcedSession = await nativeFetch(base + '/auth/session', { headers: { cookie: forcedCookie } });
+    assert.deepEqual(await forcedSession.json(), { authenticated: true, mustChangePassword: true });
+    assert.equal((await access(forcedCookie)).status, 428);
+    assert.equal((await request('/auth/password', { method: 'POST', headers: { cookie: forcedCookie, origin: base, 'Content-Type': 'application/json' }, body: '{}' })).status, 400);
+    const forcedLogout = await request('/auth/logout', { method: 'POST', headers: { cookie: forcedCookie, origin: base } });
+    assert.equal(forcedLogout.status, 204);
+    assert.equal((await access(forcedCookie)).status, 401);
     const expired = createSessionToken('Admin', process.env.ADMIN_SESSION_SECRET, -1);
     sessions.add(sessionTokenHash(expired));
     assert.equal((await access('__Host-delicias_admin=' + expired)).status, 401);
