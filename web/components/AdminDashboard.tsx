@@ -1,5 +1,6 @@
 import { ITEM_CATEGORIES, ITEM_CATEGORY_LABELS } from '../../shared/categories';
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { ChangePasswordModal } from './ChangePasswordModal';
 import { motion, AnimatePresence } from 'motion/react';
 import { Cake, Order, AppStats } from '../types';
@@ -984,13 +985,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </AnimatePresence>
 
       {/* Modal para Adicionar ou Editar Bolo */}
-      <AnimatePresence>
+      {createPortal(
+        <AnimatePresence>
         {isCakeModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-violet-950/35 sm:backdrop-blur-sm overflow-y-auto">
+          <div className="fixed inset-0 z-[120] flex items-center justify-center p-0 sm:p-4 bg-violet-950/35 sm:backdrop-blur-sm overflow-y-auto pointer-events-auto touch-manipulation">
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
               role="dialog"
               aria-modal="true"
               aria-labelledby="cake-editor-title"
@@ -1012,8 +1014,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <form onSubmit={handleSaveCake} className="cake-editor-form min-h-0 overflow-y-auto space-y-3 p-4">
                 <div>
-                  <label className="block text-xs text-slate-700 mb-1">Nome do item *</label>
+                  <label htmlFor="cake-item-name" className="block text-xs text-slate-700 mb-1">Nome do item *</label>
                   <input
+                    id="cake-item-name"
                     type="text"
                     required
                     value={formName}
@@ -1024,8 +1027,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs text-slate-700 mb-1">Ingredientes</label>
+                  <label htmlFor="cake-item-ingredients" className="block text-xs text-slate-700 mb-1">Ingredientes</label>
                   <input
+                    id="cake-item-ingredients"
                     type="text"
                     value={formIngredients}
                     onChange={e => setFormIngredients(e.target.value)}
@@ -1037,8 +1041,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="col-span-2">
-                    <label className="block text-xs text-slate-700 mb-1">Categoria</label>
+                    <label htmlFor="cake-item-category" className="block text-xs text-slate-700 mb-1">Categoria</label>
                     <select
+                      id="cake-item-category"
                       value={formCategory}
                       onChange={e => setFormCategory(e.target.value as Cake['category'])}
                       className="w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-xs focus:outline-none focus:border-pink-400"
@@ -1053,8 +1058,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs text-slate-700 mb-1">Preço (R$) *</label>
+                    <label htmlFor="cake-item-price" className="block text-xs text-slate-700 mb-1">Preço (R$) *</label>
                     <input
+                      id="cake-item-price"
                       type="number"
                       step="0.50"
                       min="0"
@@ -1066,8 +1072,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-700 mb-1">Estoque (un.) *</label>
+                    <label htmlFor="cake-item-stock" className="block text-xs text-slate-700 mb-1">Estoque (un.) *</label>
                     <input
+                      id="cake-item-stock"
                       type="number"
                       min="0"
                       required
@@ -1132,7 +1139,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+        </AnimatePresence>,
+        document.body
+      )}
     </div>
   );
 };
