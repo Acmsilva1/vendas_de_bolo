@@ -1,0 +1,47 @@
+name: delicias-da-ju
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: delicias-da-ju:local
+    container_name: delicias-da-ju
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ./runtime.env
+    ports:
+      - "127.0.0.1:5220:5188"
+    volumes:
+      - type: bind
+        source: ./token_telegram_vendas.env
+        target: /app/token_telegram_vendas.env
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - dados
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 100
+    mem_limit: 256m
+    cpus: 0.50
+    stop_grace_period: 20s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:5188/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+networks:
+  dados:
+    external: true

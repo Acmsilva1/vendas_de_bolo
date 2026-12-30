@@ -1,0 +1,14 @@
+.git
+.github
+.local
+.vercel
+node_modules
+dist
+coverage
+tests
+docs
+local_db.env
+runtime.env
+token_telegram_vendas.env
+migrations/009_admin_inicial.local.sql
+*.log

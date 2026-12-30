@@ -9,6 +9,7 @@ coverage/
 !.env.example
 token_telegram_vendas.env
 local_db.env
+runtime.env
 .vercel/
 .mensageria/
 .idea/
