@@ -1,16 +1,16 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Cake, Order } from './types';
 import { useReservations } from './reservations';
 import { StoreClosed } from './components/StoreClosed';
 import type { StoreStatus } from '../shared/store';
 import { Navbar } from './components/Navbar';
-import { CakeCatalog } from './components/CakeCatalog';
-import { OrderModal } from './components/OrderModal';
-import { AdminDashboard } from './components/AdminDashboard';
+import { CakeCatalog } from './features/catalog/CakeCatalog';
+const OrderModal = lazy(() => import('./features/checkout/OrderModal').then(module => ({ default: module.OrderModal })));
+const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
-import { CheckCircle2, AlertCircle, LockKeyhole } from 'lucide-react';
+import { CheckCircle2, AlertCircle, LockKeyhole, Sparkles } from 'lucide-react';
 
 const catalogWallpaper = `url("data:image/svg+xml,${encodeURIComponent(`
   <svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220">
@@ -36,6 +36,9 @@ export const App: React.FC = () => {
   const [isCartModalOpen, setIsCartModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [isLoadingCakes, setIsLoadingCakes] = useState(true);
+  const [showLaunchScreen, setShowLaunchScreen] = useState(true);
+  const [launchMinimumElapsed, setLaunchMinimumElapsed] = useState(false);
+  const [launchProgress, setLaunchProgress] = useState(10);
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [isCheckingAdminSession, setIsCheckingAdminSession] = useState(true);
@@ -52,6 +55,21 @@ export const App: React.FC = () => {
   const [storeUpdating, setStoreUpdating] = useState(false);
   const [storeLoadError, setStoreLoadError] = useState('');
   const cakesRequest = useRef(0);
+
+  useEffect(() => {
+    const minimumTimer = window.setTimeout(() => setLaunchMinimumElapsed(true), 650);
+    const fallbackTimer = window.setTimeout(() => { setLaunchProgress(100); setShowLaunchScreen(false); }, 4500);
+    return () => { window.clearTimeout(minimumTimer); window.clearTimeout(fallbackTimer); };
+  }, []);
+
+  useEffect(() => {
+    const completedChecks = Number(!isLoadingCakes) + Number(!isCheckingAdminSession);
+    setLaunchProgress(current => Math.max(current, 10 + completedChecks * 42));
+    if (launchMinimumElapsed && completedChecks === 2) {
+      setLaunchProgress(100);
+      setShowLaunchScreen(false);
+    }
+  }, [isLoadingCakes, isCheckingAdminSession, launchMinimumElapsed]);
 
   // Buscar bolos do backend
   const fetchCakes = async (includeInactive = currentView === 'admin' && isAdminAuthenticated) => {
@@ -185,8 +203,10 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleAddToCart = async (cake: Cake, quantity: number) => {
-    if (await reservations.add(cake, quantity)) showToast(`Item "${cake.name}" adicionado à sua reserva.`, 'success');
+  const handleAddToCart = async (cake: Cake, quantity: number): Promise<boolean> => {
+    const added = await reservations.add(cake, quantity);
+    if (added) showToast(`Item "${cake.name}" adicionado à sua reserva.`, 'success');
+    return added;
   };
   const handleRemoveFromCart = (cakeId: number) => { void reservations.remove(cakeId); };
   const handleUpdateCartQuantity = (cakeId: number, qty: number) => { void reservations.update(cakeId, qty); };
@@ -265,7 +285,7 @@ export const App: React.FC = () => {
               {isLoadingCakes ? (
                 <div className="py-24 text-center text-slate-600 text-sm">
                   <div className="inline-block w-8 h-8 border-2 border-pink-400 border-t-transparent rounded-full animate-spin mb-3" />
-                  <p>Aquecendo o forno e carregando os bolos caseiros...</p>
+                  <p>Preparando o cardápio...</p>
                 </div>
               ) : !storeStatus ? (
                 <div role="status" className="px-6 py-20 text-center text-sm text-slate-600">Não foi possível consultar a loja. Tentando novamente…</div>
@@ -363,42 +383,103 @@ export const App: React.FC = () => {
               exit={{ opacity: 0, x: -10 }}
               transition={{ duration: 0.25 }}
             >
-              <AdminDashboard
-                cakes={cakes}
-                onRefreshCakes={() => fetchCakes(true)}
-                onLogout={handleAdminLogout}
-                onPasswordChanged={handleAdminPasswordChanged}
-                onNotify={showToast}
-              />
+              <Suspense fallback={<div role="status" className="py-24 text-center text-sm text-slate-600">Carregando painel administrativo…</div>}>
+                <AdminDashboard
+                  cakes={cakes}
+                  onRefreshCakes={() => fetchCakes(true)}
+                  onLogout={handleAdminLogout}
+                  onPasswordChanged={handleAdminPasswordChanged}
+                  onNotify={showToast}
+                />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>
       </main>
 
       {/* Modal de finalização da reserva */}
-      <OrderModal
-        isOpen={isCartModalOpen}
-        onClose={() => setIsCartModalOpen(false)}
-        cart={cart}
-        onRemoveItem={handleRemoveFromCart}
-        onUpdateQuantity={handleUpdateCartQuantity}
-        onOrderSuccess={handleOrderSuccess}
-        reservationBusy={reservations.busy}
-        reservationNow={reservations.now}
-        reservationVersion={reservations.version}
-        cartToken={reservations.token}
-        onRenewItem={item => { void reservations.add(item.cake, item.quantity, true); }}
-        onRefreshReservation={reservations.refresh}
-      />
+      <Suspense fallback={null}>
+        {isCartModalOpen && (
+          <OrderModal
+            isOpen={isCartModalOpen}
+            onClose={() => setIsCartModalOpen(false)}
+            cart={cart}
+            onRemoveItem={handleRemoveFromCart}
+            onUpdateQuantity={handleUpdateCartQuantity}
+            onOrderSuccess={handleOrderSuccess}
+            reservationBusy={reservations.busy}
+            reservationNow={reservations.now}
+            reservationVersion={reservations.version}
+            cartToken={reservations.token}
+            onRenewItem={item => { void reservations.add(item.cake, item.quantity, true); }}
+            onRefreshReservation={reservations.refresh}
+          />
+        )}
+      </Suspense>
 
       {/* Rodapé Elegante */}
       <footer className="border-t border-violet-100 bg-white/60 py-4 sm:py-6 text-center text-sm sm:text-xs text-slate-600">
         <div className="max-w-7xl mx-auto px-4 flex items-center justify-center">
           <p>
-            🍰 <strong className="text-pink-700 font-serif">Delícias da Jú</strong> — Bolos feitos com carinho para adoçar seu dia, com entrega no condomínio.
+            🍰 <strong className="text-pink-700 font-serif">Delícias da Jú</strong> — Um toque especial para cada momento, com entrega no condomínio.
           </p>
         </div>
       </footer>
+
+      <AnimatePresence>
+        {showLaunchScreen && (
+          <motion.div
+            role="status"
+            aria-label="Carregando Delícias da Jú"
+            aria-live="polite"
+            initial={{ opacity: 1 }}
+            exit={{ opacity: 0, scale: 1.025, transition: { duration: 0.45, ease: 'easeInOut' } }}
+            className="fixed inset-0 z-[100] flex min-h-dvh items-center justify-center overflow-hidden bg-[#fff5f7] px-6"
+          >
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+              <motion.div
+                className="absolute left-1/2 top-1/2 h-[min(82vw,30rem)] w-[min(82vw,30rem)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-pink-200/80"
+                animate={{ scale: [0.88, 1.05, 0.88], opacity: [0.25, 0.7, 0.25] }}
+                transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
+              />
+              <motion.div
+                className="absolute left-1/2 top-1/2 h-[min(68vw,25rem)] w-[min(68vw,25rem)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-rose-300/50"
+                animate={{ rotate: 360 }}
+                transition={{ duration: 24, repeat: Infinity, ease: 'linear' }}
+              />
+              <div className="absolute -left-20 top-[18%] h-64 w-64 rounded-full bg-pink-200/35 blur-3xl" />
+              <div className="absolute -right-24 bottom-[12%] h-72 w-72 rounded-full bg-orange-100/60 blur-3xl" />
+              <Sparkles className="absolute left-[18%] top-[25%] h-5 w-5 text-pink-400/70" />
+              <Sparkles className="absolute right-[18%] bottom-[27%] h-6 w-6 text-orange-300/80" />
+            </div>
+            <motion.div
+              initial={{ opacity: 0, y: 14, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.55, ease: 'easeOut' }}
+              className="relative z-10 flex w-full max-w-sm flex-col items-center"
+            >
+              <motion.div
+                animate={{ y: [0, -5, 0], filter: ['drop-shadow(0 12px 20px rgb(190 24 93 / 8%))', 'drop-shadow(0 18px 28px rgb(190 24 93 / 18%))', 'drop-shadow(0 12px 20px rgb(190 24 93 / 8%))'] }}
+                transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
+                className="w-[min(76vw,19rem)] overflow-hidden rounded-full"
+              >
+                <img src="/assets/delicias-da-ju-logo.png" alt="Delícias da Jú — Bolos e Sobremesas" className="block h-auto w-full" />
+              </motion.div>
+              <div className="mt-7 w-[min(72vw,15rem)]">
+                <div className="h-1.5 overflow-hidden rounded-full bg-pink-100 ring-1 ring-pink-200/70">
+                  <motion.div
+                    initial={{ width: '0%' }}
+                    animate={{ width: `${launchProgress}%` }}
+                    transition={{ duration: 0.35, ease: 'easeOut' }}
+                    className="h-full rounded-full bg-gradient-to-r from-pink-500 via-rose-400 to-orange-300"
+                  />
+                </div>
+                <p className="mt-3 text-center font-serif text-sm tracking-wide text-pink-800">Preparando algo especial…</p>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

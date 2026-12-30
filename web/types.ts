@@ -11,6 +11,15 @@ export interface Cake {
   is_active: boolean;
   created_at?: string;
   updated_at?: string;
+  coverage_options?: CakeCoverageOption[];
+  selected_coverage?: CakeCoverageOption;
+}
+
+export interface CakeCoverageOption {
+  id: number;
+  name: string;
+  image_url: string;
+  price: number;
 }
 
 export interface OrderItem {

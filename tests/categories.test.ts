@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ITEM_CATEGORIES, ITEM_CATEGORY_LABELS, isItemCategory } from '../shared/categories';
 
-test('aceita doces e preserva o identificador existente da cobertura avulsa', () => {
+test('exibe os rótulos comerciais e preserva os identificadores existentes', () => {
   assert.equal(isItemCategory('sobremesas'), true);
   assert.equal(isItemCategory('com_cobertura'), true);
-  assert.equal(ITEM_CATEGORY_LABELS.com_cobertura, 'Cobertura');
+  assert.equal(ITEM_CATEGORY_LABELS.comum, 'Bolos');
+  assert.equal(ITEM_CATEGORY_LABELS.com_cobertura, 'Salgados');
   assert.equal(ITEM_CATEGORIES.length, 3);
 });
 

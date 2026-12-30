@@ -1,14 +1,14 @@
 export const ITEM_CATEGORIES = [
-  { id: 'comum', label: 'Comum' },
-  { id: 'com_cobertura', label: 'Cobertura' },
+  { id: 'comum', label: 'Bolos' },
+  { id: 'com_cobertura', label: 'Salgados' },
   { id: 'sobremesas', label: 'Sobremesas' }
 ] as const;
 
 export type ItemCategory = typeof ITEM_CATEGORIES[number]['id'];
 
 export const ITEM_CATEGORY_LABELS: Record<ItemCategory, string> = {
-  comum: 'Comum',
-  com_cobertura: 'Cobertura',
+  comum: 'Bolos',
+  com_cobertura: 'Salgados',
   sobremesas: 'Sobremesas'
 };
 

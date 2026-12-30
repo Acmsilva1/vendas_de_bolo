@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { CartItem, Order } from '../types';
-import { reservationClock } from '../reservations';
-import { pendingOrderKey, clearPendingOrder } from '../orderRequest';
-import { createOrderPdf } from '../orderPdf';
+import { CartItem, Order } from '../../types';
+import { reservationClock } from '../../reservations';
+import { pendingOrderKey, clearPendingOrder } from '../../orderRequest';
+import { createOrderPdf } from '../../orderPdf';
 import { X, Send, ShoppingCart, Trash2, CheckCircle, MapPin, Phone, User, FileText, Download, CreditCard, Copy, Minus, Plus, ArrowLeft } from 'lucide-react';
 
 interface OrderModalProps {
@@ -38,7 +38,12 @@ function pixField(id: string, value: string): string {
   return `${id}${value.length.toString().padStart(2, '0')}${value}`;
 }
 
-function createPixCopyPaste(total: number): string {
+function createPixTransactionId(orderId: number): string {
+  const stableId = Number.isSafeInteger(orderId) && orderId > 0 ? orderId : 1;
+  return `DJ${stableId.toString(36).toUpperCase()}`.slice(0, 25);
+}
+
+function createPixCopyPaste(total: number, transactionId: string): string {
   const merchantAccount = pixField('00', 'BR.GOV.BCB.PIX') + pixField('01', PIX_KEY);
   const payload = [
     pixField('00', '01'),
@@ -49,7 +54,7 @@ function createPixCopyPaste(total: number): string {
     pixField('58', 'BR'),
     pixField('59', 'DELICIAS DA JU'),
     pixField('60', 'VITORIA'),
-    pixField('62', pixField('05', 'PEDIDO'))
+    pixField('62', pixField('05', transactionId))
   ].join('');
   return `${payload}6304${crc16Ccitt(`${payload}6304`)}`;
 }
@@ -153,7 +158,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   const emptyCartTips = [
     'Que tal experimentar o Bolo de Fubá? É simples, caseiro e combina com qualquer café.',
     'O Bolo de Laranja é uma escolha leve e perfumada para adoçar o dia.',
-    'Complete seu pedido com uma cobertura avulsa ou uma sobremesa.',
+    'Complete seu pedido com um salgado ou uma sobremesa.',
     'Comece pelo seu sabor favorito e monte seu pedido do jeitinho que quiser.'
   ];
   const emptyCartTip = emptyCartTips[Math.floor(Date.now() / 60000) % emptyCartTips.length];
@@ -236,7 +241,8 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     }
   };
 
-  const pixCopyPaste = submittedOrder ? createPixCopyPaste(submittedOrder.total_amount) : '';
+  const pixTransactionId = submittedOrder ? createPixTransactionId(submittedOrder.id) : '';
+  const pixCopyPaste = submittedOrder ? createPixCopyPaste(submittedOrder.total_amount, pixTransactionId) : '';
 
   const handleCopyPix = async () => {
     if (!pixCopyPaste) return;
@@ -282,7 +288,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
               <p className="text-xs text-slate-600">
                 {submittedOrder
                   ? 'Seu pedido já foi enviado ao vendedor'
-                  : 'Delícias da Jú • Bolos Caseiros'}
+                  : 'Delícias da Jú • Bolos e Sobremesas'}
               </p>
             </div>
           </div>
@@ -334,6 +340,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                   <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
                     <p className="font-semibold text-emerald-800">Pagamento via PIX</p>
                     <p className="mt-1 text-xs text-emerald-700">Copie o código abaixo para pagar R$ {submittedOrder.total_amount.toFixed(2).replace('.', ',')}.</p>
+                    <p className="mt-1 text-[11px] text-emerald-800">Identificador desta venda: <span className="font-mono font-semibold">{pixTransactionId}</span></p>
                     <textarea
                       readOnly
                       value={pixCopyPaste}
@@ -405,6 +412,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                           <p className={`text-xs font-semibold truncate ${item.status === 'expired' ? 'text-red-700 line-through decoration-red-600 decoration-2' : 'text-slate-800'}`}>
                             {item.cake.name}
                           </p>
+                          {item.cake.selected_coverage && (
+                            <p className="mt-0.5 text-[11px] font-medium text-pink-700">Cobertura: {item.cake.selected_coverage.name}</p>
+                          )}
                           <p className="text-xs text-slate-600">
                             {item.quantity}x • R$ {item.cake.price.toFixed(2).replace('.', ',')}
                           </p>

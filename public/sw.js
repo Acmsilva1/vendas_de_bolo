@@ -1,5 +1,5 @@
-const CACHE_NAME = 'delicias-da-ju-shell-v3';
-const APP_SHELL = ['/'];
+const CACHE_NAME = 'delicias-da-ju-shell-v5';
+const APP_SHELL = ['/', '/assets/delicias-da-ju-logo.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)));

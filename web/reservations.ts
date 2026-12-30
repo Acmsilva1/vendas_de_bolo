@@ -80,10 +80,10 @@ export function useReservations(onError: (message: string) => void, onChange: ()
   const add = (cake: Cake, quantity: number, renew = false) => mutate(items => {
     const existing = items.find(item => item.cake.id === cake.id);
     const active = existing && isReserved(existing, Date.now() + offset.current);
-    return { items: [...items.filter(item => item.cake.id !== cake.id).map(item => ({ cake_id: item.cake.id, quantity: item.quantity })), { cake_id: cake.id, quantity: active && !renew ? existing.quantity + quantity : quantity }], ...(!active && existing ? { renew_ids: [cake.id] } : {}) };
+    return { items: [...items.filter(item => item.cake.id !== cake.id).map(item => ({ cake_id: item.cake.id, quantity: item.quantity, ...(item.cake.selected_coverage ? { coverage_id: item.cake.selected_coverage.id } : {}) })), { cake_id: cake.id, quantity: active && !renew ? existing.quantity + quantity : quantity, ...(cake.selected_coverage ? { coverage_id: cake.selected_coverage.id } : {}) }], ...(!active && existing ? { renew_ids: [cake.id] } : {}) };
   }, cake.id);
-  const remove = (id: number) => mutate(items => ({ items: items.filter(item => item.cake.id !== id).map(item => ({ cake_id: item.cake.id, quantity: item.quantity })) }), id);
-  const update = (id: number, quantity: number) => mutate(items => ({ items: items.map(item => ({ cake_id: item.cake.id, quantity: item.cake.id === id ? Math.max(1, quantity) : item.quantity })) }), id);
+  const remove = (id: number) => mutate(items => ({ items: items.filter(item => item.cake.id !== id).map(item => ({ cake_id: item.cake.id, quantity: item.quantity, ...(item.cake.selected_coverage ? { coverage_id: item.cake.selected_coverage.id } : {}) })) }), id);
+  const update = (id: number, quantity: number) => mutate(items => ({ items: items.map(item => ({ cake_id: item.cake.id, quantity: item.cake.id === id ? Math.max(1, quantity) : item.quantity, ...(item.cake.selected_coverage ? { coverage_id: item.cake.selected_coverage.id } : {}) })) }), id);
   const clear = () => {
     token.current = ''; try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* optional storage */ }
     const empty = { version: 0, server_time: new Date().toISOString(), items: [] };

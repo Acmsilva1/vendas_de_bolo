@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { ShoppingCart, ShieldCheck, BookOpen } from 'lucide-react';
-import { CakePieceIcon } from './CakePieceIcon';
 import { InstallAppPrompt } from './InstallAppPrompt';
 import type { StoreStatus } from '../../shared/store';
 
@@ -41,9 +40,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center justify-between h-14 sm:h-18 gap-2">
           {/* Logo & Marca Delícias da Jú */}
           <button type="button" className="flex min-w-0 items-center space-x-1.5 sm:space-x-3 cursor-pointer text-left" onClick={() => onViewChange('catalog')} aria-label="Ir para o cardápio">
-            <div className="mobile-brand-icon w-9 h-9 sm:w-11 sm:h-11 flex-shrink-0 rounded-xl bg-pink-500/20 border border-pink-400/40 flex items-center justify-center text-pink-600 shadow-inner">
-              <CakePieceIcon className="h-6 w-6 sm:h-8 sm:w-8" />
-            </div>
+            <img
+              src="/assets/delicias-da-ju-logo.png"
+              alt="Logo Delícias da Jú — Bolos e Sobremesas"
+              className="h-10 w-10 shrink-0 rounded-full border border-pink-200 object-cover shadow-sm sm:h-12 sm:w-12"
+            />
             <div className="min-w-0">
               <div className="flex items-center space-x-2">
                 <span className="font-serif text-[13px] min-[400px]:text-base sm:text-2xl font-bold tracking-tight text-pink-800 whitespace-nowrap">

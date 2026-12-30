@@ -1,9 +1,9 @@
-import { ITEM_CATEGORIES, ITEM_CATEGORY_LABELS } from '../../shared/categories';
+import { ITEM_CATEGORIES, ITEM_CATEGORY_LABELS } from '../../../shared/categories';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ChangePasswordModal } from './ChangePasswordModal';
+import { ChangePasswordModal } from '../../components/ChangePasswordModal';
 import { motion, AnimatePresence } from 'motion/react';
-import { Cake, Order, AppStats } from '../types';
+import { Cake, Order, AppStats } from '../../types';
 import {
   Package,
   Plus,
@@ -31,6 +31,14 @@ interface AdminDashboardProps {
   onLogout: () => void;
   onPasswordChanged: () => void;
   onNotify: (message: string, type?: 'success' | 'error') => void;
+}
+
+interface CoverageDraft {
+  id?: number;
+  name: string;
+  price: string;
+  image_url?: string;
+  image_data_url?: string;
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -68,6 +76,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [formName, setFormName] = useState('');
   const [formIngredients, setFormIngredients] = useState('');
   const [formCategory, setFormCategory] = useState<Cake['category']>('comum');
+  const [formCakeWithCoverage, setFormCakeWithCoverage] = useState(false);
+  const [formCoverageOptions, setFormCoverageOptions] = useState<CoverageDraft[]>([]);
   const [formPrice, setFormPrice] = useState('');
   const [formStock, setFormStock] = useState('');
   const [formImageDataUrl, setFormImageDataUrl] = useState('');
@@ -221,14 +231,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           const response = await fetch(`/api/cakes/${cake.id}`, { method: 'DELETE' });
           if (!response.ok) {
             const body = await response.json().catch(() => ({}));
-            throw new Error(body.error || 'Não foi possível excluir o bolo.');
+            throw new Error(body.error || 'Não foi possível excluir o item.');
           }
           await onRefreshCakes();
           void fetchOrdersAndStats();
           onNotify(`"${cake.name}" foi excluído definitivamente do catálogo.`);
         } catch (error) {
-          console.error('Erro ao excluir bolo:', error);
-          onNotify(error instanceof Error ? error.message : 'Não foi possível excluir o bolo.', 'error');
+          console.error('Erro ao excluir item:', error);
+          onNotify(error instanceof Error ? error.message : 'Não foi possível excluir o item.', 'error');
         }
       }
     });
@@ -265,7 +275,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!formName.trim() || !formPrice) return;
 
     if (!editingCake && !formImageDataUrl) {
-      setFormError('Selecione uma imagem para cadastrar o bolo.');
+      setFormError('Selecione uma imagem para cadastrar o item.');
+      return;
+    }
+
+    if (formCategory === 'comum' && formCakeWithCoverage && (!formCoverageOptions.length || formCoverageOptions.some(option => !option.name.trim() || !Number.isFinite(Number(option.price)) || Number(option.price) <= 0 || (!option.image_data_url && !option.image_url)))) {
+      setFormError('Cada cobertura precisa de nome, preço e foto.');
       return;
     }
 
@@ -275,7 +290,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       category: formCategory,
       price: parseFloat(formPrice),
       stock_quantity: parseInt(formStock || '0', 10),
-      ...(formImageDataUrl ? { image_data_url: formImageDataUrl } : {})
+      ...(formImageDataUrl ? { image_data_url: formImageDataUrl } : {}),
+      coverage_options: formCategory === 'comum' && formCakeWithCoverage
+        ? formCoverageOptions.map(option => ({ ...option, name: option.name.trim(), price: Number(option.price) }))
+        : []
     };
 
     setIsSavingCake(true);
@@ -298,7 +316,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data.error || 'Não foi possível salvar o bolo.');
+        throw new Error(data.error || 'Não foi possível salvar o item.');
       }
 
       setIsCakeModalOpen(false);
@@ -307,9 +325,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       fetchOrdersAndStats();
       onNotify(editingCake ? 'Bolo atualizado com sucesso.' : 'Bolo cadastrado com sucesso.');
     } catch (err) {
-      console.error('Erro ao salvar bolo:', err);
-      setFormError(err instanceof Error ? err.message : 'Não foi possível salvar o bolo.');
-      onNotify(err instanceof Error ? err.message : 'Não foi possível salvar o bolo.', 'error');
+      console.error('Erro ao salvar item:', err);
+      setFormError(err instanceof Error ? err.message : 'Não foi possível salvar o item.');
+      onNotify(err instanceof Error ? err.message : 'Não foi possível salvar o item.', 'error');
     } finally {
       setIsSavingCake(false);
     }
@@ -341,7 +359,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setFormName('');
     setFormIngredients('');
     setFormCategory('comum');
-    setFormPrice('');
+    setFormCakeWithCoverage(false);
+    setFormCoverageOptions([]);
+    setFormPrice('20');
     setFormStock('5');
     setFormImageDataUrl('');
     setFormError('');
@@ -353,12 +373,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setFormName(cake.name);
     setFormIngredients(cake.ingredients.join(', '));
     setFormCategory(cake.category);
+    setFormCakeWithCoverage(Boolean(cake.coverage_options?.length));
+    setFormCoverageOptions((cake.coverage_options || []).map(option => ({ ...option, price: String(option.price) })));
     setFormPrice(cake.price.toString());
     setFormStock(cake.stock_quantity.toString());
     setFormImageDataUrl('');
     setFormError('');
     setIsCakeModalOpen(true);
   };
+
+  const handleCoverageImageChange = (index: number, file?: File) => {
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024) {
+      setFormError('A foto da cobertura deve ser PNG, JPG ou WebP e ter até 3 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setFormCoverageOptions(current => current.map((option, optionIndex) => optionIndex === index
+      ? { ...option, image_data_url: String(reader.result || ''), image_url: undefined }
+      : option));
+    reader.onerror = () => setFormError('Não foi possível ler a foto da cobertura.');
+    reader.readAsDataURL(file);
+  };
+
+  const addCoverageOption = () => setFormCoverageOptions(current => [...current, { name: '', price: '30' }]);
 
   return (
     <div className="admin-dashboard py-4 px-3 sm:py-8 sm:px-6 lg:px-8 max-w-7xl mx-auto font-sans">
@@ -374,7 +412,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </span>
           </div>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Gestão de estoque em tempo real para os bolos do <span className="text-pink-700 font-medium">Delícias da Jú</span>.
+            Gestão de estoque em tempo real para os itens da <span className="text-pink-700 font-medium">Delícias da Jú</span>.
           </p>
         </div>
 
@@ -1045,15 +1083,60 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <select
                       id="cake-item-category"
                       value={formCategory}
-                      onChange={e => setFormCategory(e.target.value as Cake['category'])}
+                      onChange={e => {
+                        const category = e.target.value as Cake['category'];
+                        setFormCategory(category);
+                        if (category !== 'comum') setFormCakeWithCoverage(false);
+                      }}
                       className="w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-xs focus:outline-none focus:border-pink-400"
                     >
                       {ITEM_CATEGORIES.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}
                     </select>
                     {formCategory !== 'comum' && (
                       <p className="mt-1 text-[11px] text-slate-500">
-                        {formCategory === 'com_cobertura' ? 'Cobertura avulsa, vendida em potinho.' : 'Doces e sobremesas vendidos separadamente.'}
+                        {formCategory === 'com_cobertura' ? 'Salgados e itens salgados vendidos separadamente.' : 'Doces e sobremesas vendidos separadamente.'}
                       </p>
+                    )}
+                    {formCategory === 'comum' && (
+                      <div className="mt-3 rounded-xl border border-pink-100 bg-rose-50/50 p-3">
+                        <span className="block text-xs font-semibold text-slate-800">Tipo do item</span>
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <button type="button" aria-pressed={!formCakeWithCoverage} onClick={() => setFormCakeWithCoverage(false)} className={`min-h-10 rounded-lg border px-2 text-xs font-semibold ${!formCakeWithCoverage ? 'border-pink-600 bg-white text-pink-800 shadow-sm' : 'border-violet-200 bg-white/70 text-slate-600'}`}>Bolo comum</button>
+                          <button type="button" aria-pressed={formCakeWithCoverage} onClick={() => setFormCakeWithCoverage(true)} className={`min-h-10 rounded-lg border px-2 text-xs font-semibold ${formCakeWithCoverage ? 'border-pink-600 bg-white text-pink-800 shadow-sm' : 'border-violet-200 bg-white/70 text-slate-600'}`}>Bolo com cobertura</button>
+                        </div>
+                        <p className="mt-2 text-[10px] leading-relaxed text-slate-600">O preço comum fica no campo abaixo. Cada cobertura pode ter seu próprio preço final e foto.</p>
+                      </div>
+                    )}
+                    {formCategory === 'comum' && formCakeWithCoverage && (
+                      <div className="mt-3 space-y-2 rounded-xl border border-pink-100 bg-white p-3">
+                        <div>
+                          <h3 className="text-xs font-bold text-pink-900">Opções de cobertura</h3>
+                          <p className="mt-0.5 text-[10px] text-slate-600">O ID de cada opção será atribuído ao salvar e ligará seleção, imagem e preço.</p>
+                        </div>
+                        {formCoverageOptions.map((option, index) => (
+                          <div key={option.id ?? `new-${index}`} className="rounded-lg border border-violet-100 bg-violet-50/50 p-2.5">
+                            <div className="mb-2 flex items-center justify-between">
+                              <span className="text-[11px] font-bold text-slate-700">Cobertura {index + 1}{option.id ? ` · ID ${option.id}` : ''}</span>
+                              <button type="button" onClick={() => setFormCoverageOptions(current => current.filter((_, optionIndex) => optionIndex !== index))} className="min-h-7 px-2 text-[10px] font-semibold text-rose-700 hover:bg-rose-50">Remover</button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <label className="text-[10px] text-slate-600">Nome
+                                <input value={option.name} onChange={event => setFormCoverageOptions(current => current.map((item, optionIndex) => optionIndex === index ? { ...item, name: event.target.value } : item))} placeholder="Brigadeiro" className="mt-1 min-h-9 w-full rounded-lg border border-violet-200 bg-white px-2 text-xs text-slate-900" />
+                              </label>
+                              <label className="text-[10px] text-slate-600">Preço final (R$)
+                                <input type="number" min="0.01" step="0.50" value={option.price} onChange={event => setFormCoverageOptions(current => current.map((item, optionIndex) => optionIndex === index ? { ...item, price: event.target.value } : item))} placeholder="30,00" className="mt-1 min-h-9 w-full rounded-lg border border-violet-200 bg-white px-2 text-xs text-slate-900" />
+                              </label>
+                            </div>
+                            <label className="mt-2 flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-pink-200 bg-white px-2 py-1.5 text-[10px] font-medium text-pink-800 hover:bg-pink-50">
+                              <ImagePlus className="h-4 w-4 shrink-0" />
+                              {option.image_data_url || option.image_url ? 'Trocar foto da cobertura' : 'Escolher foto da cobertura'}
+                              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => handleCoverageImageChange(index, event.target.files?.[0])} className="sr-only" />
+                            </label>
+                            {(option.image_data_url || option.image_url) && <img src={option.image_data_url || option.image_url} alt={`Prévia da cobertura ${option.name || index + 1}`} className="mt-2 h-16 w-full rounded-lg object-cover" />}
+                          </div>
+                        ))}
+                        <button type="button" disabled={formCoverageOptions.length >= 4} onClick={addCoverageOption} className="min-h-9 w-full rounded-lg border border-pink-200 bg-pink-50 text-xs font-semibold text-pink-800 hover:bg-pink-100 disabled:opacity-50">{formCoverageOptions.length >= 4 ? 'Limite de quatro coberturas' : '+ Adicionar cobertura'}</button>
+                      </div>
                     )}
                   </div>
 
@@ -1107,7 +1190,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {(formImageDataUrl || editingCake?.image_url) && (
                     <img
                       src={formImageDataUrl || editingCake?.image_url || '/assets/cake-card.svg'}
-                      alt="Prévia do bolo"
+                      alt="Prévia do item"
                       className="mt-2 h-20 w-full rounded-xl border border-violet-200 object-cover"
                     />
                   )}

@@ -72,7 +72,7 @@ export function createOrderPdf(order: Order): Uint8Array {
     pages.push(commands);
     rect(0, 0, PAGE_WIDTH, 7, PINK);
     text('Delícias da Jú', MARGIN, 48, 23, true, PINK);
-    text('Feito com carinho para adoçar seu dia.', MARGIN, 67, 10, false, MUTED);
+    text('Um toque especial para cada momento.', MARGIN, 67, 10, false, MUTED);
     text('SUA RESERVA', MARGIN, 102, 10, true, PINK);
     right(`Pedido ${order.order_code}`, PAGE_WIDTH - MARGIN, 102, 11, true);
     rule(115);

@@ -36,3 +36,6 @@ jobs:
 
       - name: Vercel build
         run: npm run build:vercel
+
+      - name: VPS container build
+        run: docker build --tag delicias-da-ju:ci .
