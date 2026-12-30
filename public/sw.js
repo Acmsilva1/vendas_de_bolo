@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delicias-da-ju-shell-v5';
+const CACHE_NAME = 'delicias-da-ju-shell-v6';
 const APP_SHELL = ['/', '/assets/delicias-da-ju-logo.png'];
 
 self.addEventListener('install', event => {

@@ -11,9 +11,9 @@
   "theme_color": "#db2777",
   "icons": [
     {
-      "src": "/assets/pwa-icon.svg",
+      "src": "/assets/delicias-da-ju-logo.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any"
     }
   ]
