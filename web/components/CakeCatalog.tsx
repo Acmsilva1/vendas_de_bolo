@@ -3,7 +3,6 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Cake as CakeType, CartItem } from '../types';
 import { ShoppingBag, Plus, Minus, Send, Sparkles, AlertTriangle, CheckCircle2, XCircle, Info, CakeSlice, Banknote, Motorbike } from 'lucide-react';
-import { InstallAppPrompt } from './InstallAppPrompt';
 
 interface CakeCatalogProps {
   cakes: CakeType[];
@@ -43,37 +42,35 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
 
   return (
     <div className="catalog-shell min-w-0 py-3 px-3 sm:py-8 sm:px-6 lg:px-8 max-w-7xl mx-auto font-sans">
-      <InstallAppPrompt />
-
       {/* Banner de Boas-Vindas e Identidade */}
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
-        className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-white via-pink-50 to-violet-50 border border-pink-100 p-4 sm:p-8 text-slate-900 mb-3 sm:mb-8 shadow-sm"
+        className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-white via-pink-50 to-violet-50 border border-pink-100 p-3 sm:p-8 text-slate-900 mb-2 sm:mb-8 shadow-sm"
       >
         <div className="relative z-10 max-w-3xl">
-          <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-pink-500/20 text-pink-700 text-xs font-semibold mb-3 border border-pink-400/40">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span className="sm:hidden">Fornadas do dia</span>
-            <span className="hidden sm:inline">Fornadas do Dia • Produção Limitada</span>
+          <div className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-pink-500/15 text-pink-700 text-[10px] sm:text-xs font-semibold mb-2 sm:mb-3 border border-pink-400/30">
+            <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+            <span>Feito com carinho</span>
           </div>
-          <h1 className="max-w-xl text-balance text-[22px] leading-tight sm:text-4xl font-serif font-bold text-pink-900 tracking-tight mb-2 sm:mb-3">
-            Bolos Caseiros para Todos os Momentos
+          <h1 className="max-w-xl text-balance text-[20px] leading-[1.12] sm:text-4xl font-serif font-bold text-pink-900 tracking-tight mb-1.5 sm:mb-3">
+            Bolos, tortas e doces para todos os momentos
           </h1>
-          <p className="text-slate-700 text-sm sm:text-base leading-relaxed mb-3 sm:mb-4">
-            Escolha seu favorito na <span className="font-semibold text-pink-700">Delícias da Jú</span> e reserve para receber no condomínio.
+          <p className="text-slate-700 text-xs sm:text-base leading-snug sm:leading-relaxed mb-2 sm:mb-4">
+            Escolha seu sabor e reserve para entrega no condomínio.
           </p>
 
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-[11px] sm:text-xs text-slate-600">
-            <div className="flex items-center space-x-1.5 bg-violet-50/80 px-2 sm:px-3 py-1.5 rounded-lg border border-violet-200">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] sm:text-xs text-slate-600">
+            <span className="inline-flex items-center gap-1">
               <Banknote className="w-3.5 h-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
-              <span>PIX ou DEBITO / CREDITO (por aproximação)</span>
-            </div>
-            <div className="flex items-center space-x-1.5 bg-violet-50/80 px-2 sm:px-3 py-1.5 rounded-lg border border-violet-200">
+              PIX ou cartão
+            </span>
+            <span aria-hidden="true" className="text-pink-300">•</span>
+            <span className="inline-flex items-center gap-1">
               <Motorbike className="w-3.5 h-3.5 shrink-0 text-sky-600" aria-hidden="true" />
-              <span>Entregas no condomínio</span>
-            </div>
+              Entrega no condomínio
+            </span>
           </div>
         </div>
       </motion.div>

@@ -287,7 +287,7 @@ select,
   }
 }
 
-@media (max-width: 359px) {
+@media (max-width: 399px) {
   .mobile-brand-icon {
     display: none;
   }

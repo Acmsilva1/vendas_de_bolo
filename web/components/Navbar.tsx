@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ShoppingCart, ShieldCheck, BookOpen } from 'lucide-react';
 import { CakePieceIcon } from './CakePieceIcon';
+import { InstallAppPrompt } from './InstallAppPrompt';
 import type { StoreStatus } from '../../shared/store';
 
 interface NavbarProps {
@@ -39,13 +40,13 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-14 sm:h-18 gap-2">
           {/* Logo & Marca Delícias da Jú */}
-          <button type="button" className="flex min-w-0 items-center space-x-2 sm:space-x-3 cursor-pointer text-left" onClick={() => onViewChange('catalog')} aria-label="Ir para o cardápio">
-            <div className="mobile-brand-icon w-10 h-10 sm:w-11 sm:h-11 flex-shrink-0 rounded-xl bg-pink-500/20 border border-pink-400/40 flex items-center justify-center text-pink-600 shadow-inner">
-              <CakePieceIcon className="h-7 w-7 sm:h-8 sm:w-8" />
+          <button type="button" className="flex min-w-0 items-center space-x-1.5 sm:space-x-3 cursor-pointer text-left" onClick={() => onViewChange('catalog')} aria-label="Ir para o cardápio">
+            <div className="mobile-brand-icon w-9 h-9 sm:w-11 sm:h-11 flex-shrink-0 rounded-xl bg-pink-500/20 border border-pink-400/40 flex items-center justify-center text-pink-600 shadow-inner">
+              <CakePieceIcon className="h-6 w-6 sm:h-8 sm:w-8" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center space-x-2">
-                <span className="font-serif text-base sm:text-2xl font-bold tracking-tight text-pink-800 whitespace-nowrap">
+                <span className="font-serif text-[13px] min-[400px]:text-base sm:text-2xl font-bold tracking-tight text-pink-800 whitespace-nowrap">
                   Delícias da Jú
                 </span>
                 <span className="hidden sm:inline text-xs uppercase tracking-wider px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-700 border border-pink-400/30">
@@ -53,7 +54,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </span>
               </div>
               <p className="hidden sm:block text-xs text-slate-600 font-sans">
-                Bolos caseiros • Coberturas • Sobremesas
+                Bolos • Tortas • Doces
               </p>
             </div>
           </button>
@@ -81,6 +82,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {storeUpdating ? 'Salvando…' : !storeStatus ? (storeError ? 'Loja: erro' : 'Loja…') : storeStatus.is_open ? 'ON • Aberta' : 'OFF • Fechada'}
               </button>
             )}
+            {currentView === 'catalog' && <InstallAppPrompt />}
             <div className="flex bg-violet-50/90 p-0.5 sm:p-1 rounded-xl border border-violet-200/80">
               <button
                 type="button"
