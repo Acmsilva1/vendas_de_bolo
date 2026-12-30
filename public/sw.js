@@ -1,4 +1,4 @@
-const CACHE_NAME = 'delicias-da-ju-shell-v2';
+const CACHE_NAME = 'delicias-da-ju-shell-v3';
 const APP_SHELL = ['/'];
 
 self.addEventListener('install', event => {
