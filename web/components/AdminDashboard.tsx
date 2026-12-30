@@ -214,7 +214,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleDeleteCake = async (cake: Cake) => {
     setConfirmAction({
-      message: `Excluir "${cake.name}" do catálogo? O bolo ficará indisponível para novos pedidos.`,
+      message: `Excluir "${cake.name}" definitivamente do catálogo? O sabor será removido; pedidos antigos preservam o nome e os valores. Você pode cadastrá-lo novamente depois.`,
       action: async () => {
         try {
           const response = await fetch(`/api/cakes/${cake.id}`, { method: 'DELETE' });
@@ -222,8 +222,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             const body = await response.json().catch(() => ({}));
             throw new Error(body.error || 'Não foi possível excluir o bolo.');
           }
-          onRefreshCakes();
-          onNotify(`"${cake.name}" foi removido do catálogo.`);
+          await onRefreshCakes();
+          void fetchOrdersAndStats();
+          onNotify(`"${cake.name}" foi excluído definitivamente do catálogo.`);
         } catch (error) {
           console.error('Erro ao excluir bolo:', error);
           onNotify(error instanceof Error ? error.message : 'Não foi possível excluir o bolo.', 'error');

@@ -16,7 +16,7 @@ export interface Cake {
 export interface OrderItem {
   id?: number;
   order_id?: number;
-  cake_id: number;
+  cake_id: number | null;
   cake_name: string;
   quantity: number;
   unit_price: number;

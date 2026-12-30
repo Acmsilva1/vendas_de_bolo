@@ -90,8 +90,8 @@ export async function initDatabase(): Promise<{ isPostgres: boolean; message: st
     const config = getSupabaseConfig();
     if (config) {
       const health = await supabaseRpc<{ ok: boolean; version?: number }>(config, 'health');
-      if (!health?.ok || health.version !== 19) {
-        throw new Error('Supabase HTTPS: execute a migration 020_troca_senha_primeiro_acesso.sql antes de usar este backend.');
+      if (!health?.ok || health.version !== 20) {
+        throw new Error('Supabase HTTPS: execute as migrations até 021_exclusao_permanente_sabores.sql antes de usar este backend.');
       }
       if (process.env.ADMIN_INITIAL_PASSWORD) {
         await supabaseRpc(config, 'ensure_admin', {
@@ -142,7 +142,7 @@ export async function initDatabase(): Promise<{ isPostgres: boolean; message: st
     usePostgres = true;
     await runSchema(pgPool, schema);
     // The local database uses the same transactional functions as HTTPS, in its own schema.
-    for (const name of ['012_supabase_https.sql', '013_pedidos_seguros.sql', '014_reservas_temporarias.sql', '015_status_loja.sql', '016_historico_reservas.sql', '017_sessoes_admin.sql', '018_troca_senha_admin.sql', '019_reparar_cadeia_sessoes.sql', '020_troca_senha_primeiro_acesso.sql']) {
+    for (const name of ['012_supabase_https.sql', '013_pedidos_seguros.sql', '014_reservas_temporarias.sql', '015_status_loja.sql', '016_historico_reservas.sql', '017_sessoes_admin.sql', '018_troca_senha_admin.sql', '019_reparar_cadeia_sessoes.sql', '020_troca_senha_primeiro_acesso.sql', '021_exclusao_permanente_sabores.sql']) {
       const sql = (await readFile(resolve(process.cwd(), 'migrations', name), 'utf8'))
         .replaceAll('ALTER FUNCTION public.vendas_backend(text, jsonb) SET SCHEMA vendas_de_bolo;', '')
         .replaceAll('vendas_de_bolo.vendas_backend(text, jsonb) RENAME', 'vendas_de_bolo.local_backend(text, jsonb) RENAME')
@@ -224,12 +224,16 @@ async function runSchema(pool: Pool, schema: string): Promise<void> {
     CREATE TABLE IF NOT EXISTS itens_pedido (
       id SERIAL PRIMARY KEY,
       pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
-      bolo_id INTEGER NOT NULL REFERENCES bolos(id) ON DELETE RESTRICT,
+      bolo_id INTEGER REFERENCES bolos(id) ON DELETE SET NULL,
       nome_bolo VARCHAR(150) NOT NULL,
       quantidade INTEGER NOT NULL CHECK (quantidade > 0),
       preco_unitario NUMERIC(10, 2) NOT NULL CHECK (preco_unitario >= 0),
       subtotal NUMERIC(10, 2) NOT NULL CHECK (subtotal >= 0)
     );
+    ALTER TABLE itens_pedido ALTER COLUMN bolo_id DROP NOT NULL;
+    ALTER TABLE itens_pedido DROP CONSTRAINT IF EXISTS itens_pedido_bolo_id_fkey;
+    ALTER TABLE itens_pedido ADD CONSTRAINT itens_pedido_bolo_id_fkey
+      FOREIGN KEY (bolo_id) REFERENCES bolos(id) ON DELETE SET NULL;
     CREATE TABLE IF NOT EXISTS logs (
       id BIGSERIAL PRIMARY KEY,
       pedido_id INTEGER REFERENCES pedidos(id) ON DELETE SET NULL,
@@ -475,7 +479,7 @@ export async function updateStock(id: number, newStock: number, reason: string, 
 export async function deleteCake(id: number): Promise<boolean> {
   if (supabaseConfig) { return supabaseRpc(supabaseConfig, 'cake_delete', { id }); }
   const result = await requirePool().query(
-    'UPDATE bolos SET ativo = FALSE, atualizado_em = CURRENT_TIMESTAMP WHERE id = $1',
+    'DELETE FROM bolos WHERE id = $1',
     [id]
   );
   return (result.rowCount || 0) > 0;

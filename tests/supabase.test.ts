@@ -51,7 +51,7 @@ test('falhas HTTP/rede sao sanitizadas e gravacoes nao sao repetidas', async t =
   await assert.rejects(supabaseRpc(config, 'order_create'), /chave secreta inválida/);
   assert.equal(calls, 1);
   mock.mock.mockImplementation(async () => new Response('private-customer-secret', { status: 404 }));
-  await assert.rejects(supabaseRpc(config, 'health'), /020_troca_senha_primeiro_acesso/);
+  await assert.rejects(supabaseRpc(config, 'health'), /021_exclusao_permanente_sabores/);
   mock.mock.mockImplementation(async () => new Response('private-customer-secret', { status: 500 }));
   await assert.rejects(supabaseRpc(config, 'cakes'), err => String(err).includes('HTTP 500') && !String(err).includes('private-customer-secret'));
   mock.mock.mockImplementation(async () => { throw new Error(config.key); });
@@ -72,7 +72,7 @@ test('repositorio HTTPS prioriza URL_SUPABASE, valida senha no backend e preserv
   const hash = hashPassword('test-password');
   const mock = t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
     const body = JSON.parse(String(options.body)); calls.push(body);
-    return Response.json(body.p_operation === 'health' ? { ok: true, version: 19 } : body.p_operation === 'admin_hash' ? hash
+    return Response.json(body.p_operation === 'health' ? { ok: true, version: 20 } : body.p_operation === 'admin_hash' ? hash
       : body.p_operation === 'store_get' || body.p_operation === 'store_set' ? {is_open: body.p_data.is_open ?? true,updated_at:'2026-10-20T15:00:00Z'}
       : body.p_operation === 'cake_image' ? { hex: '0102ff', mimeType: 'image/png' }
       : body.p_operation === 'cakes' || body.p_operation === 'orders' ? [] : null);
@@ -91,6 +91,7 @@ test('repositorio HTTPS prioriza URL_SUPABASE, valida senha no backend e preserv
   await updateCake(1, { price: 12 });
   await updateStock(1, 5, 'ajuste');
   await deleteCake(1);
+  assert.deepEqual(calls.find(call => call.p_operation === 'cake_delete')?.p_data, { id: 1 });
   await createOrder({ customer_name: 'Teste', customer_phone: '000', delivery_block: 'A', delivery_apartment: '1', payment_method: 'pix', items: [{ cake_id: 1, quantity: 2 }], idempotency_key: 'fixture-order-0001', rate_key: 'a'.repeat(64), reservation_token: 't'.repeat(43), reservation_version: 0 });
   await getAllOrders('month-2');
   await updateOrderStatus(1, 'confirmado');
@@ -111,7 +112,7 @@ test('repositorio HTTPS prioriza URL_SUPABASE, valida senha no backend e preserv
   mock.mock.mockImplementation(async () => Response.json({ ok: true }));
   const outdated = await initDatabase();
   assert.equal(outdated.isPostgres, false);
-  assert.match(outdated.message, /020_troca_senha_primeiro_acesso/);
+  assert.match(outdated.message, /021_exclusao_permanente_sabores/);
   // HTTPS errors must fail closed; never fall back to an old DATABASE_URL.
   mock.mock.mockImplementation(async () => new Response('', { status: 401 }));
   assert.equal((await initDatabase()).isPostgres, false);

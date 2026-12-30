@@ -9,6 +9,7 @@ import { CakeCatalog } from './components/CakeCatalog';
 import { OrderModal } from './components/OrderModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
+import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { CheckCircle2, AlertCircle, LockKeyhole } from 'lucide-react';
 
 const catalogWallpaper = `url("data:image/svg+xml,${encodeURIComponent(`
@@ -199,6 +200,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-rose-50/80 text-slate-900 flex flex-col selection:bg-pink-200 selection:text-slate-900">
+      <PwaUpdatePrompt />
       {/* Toast Notification */}
       <AnimatePresence>
         {toastMessage && (

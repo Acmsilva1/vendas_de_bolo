@@ -43,6 +43,8 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
 
   return (
     <div className="catalog-shell min-w-0 py-3 px-3 sm:py-8 sm:px-6 lg:px-8 max-w-7xl mx-auto font-sans">
+      <InstallAppPrompt />
+
       {/* Banner de Boas-Vindas e Identidade */}
       <motion.div
         initial={{ opacity: 0, y: 15 }}
@@ -75,8 +77,6 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
           </div>
         </div>
       </motion.div>
-
-      <InstallAppPrompt />
 
       {/* Filtros de Categoria */}
       <div className="flex flex-wrap items-center gap-1.5 sm:gap-3 mb-3 sm:mb-6" role="tablist" aria-label="Categorias de itens">

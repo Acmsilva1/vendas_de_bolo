@@ -27,7 +27,7 @@ globalThis.fetch=(async(input:any,options:any)=>{
  if(String(input).startsWith('http://127.0.0.1:'))return nativeFetch(input,options);
  if(!String(input).startsWith(process.env.URL_SUPABASE!))throw Error('External request blocked');
  const {p_operation:op,p_data:data}=JSON.parse(options.body);rpcCalls.push({op,data});
- if(op==='health')return Response.json({ok:true,version:19});
+ if(op==='health')return Response.json({ok:true,version:20});
  if(op==='store_get')return Response.json({is_open:storeIsOpen,updated_at:new Date().toISOString()});
  if(op==='store_set'){storeIsOpen=data.is_open;return Response.json({is_open:storeIsOpen,updated_at:new Date().toISOString()});}
  if(op==='admin_hash')return Response.json(data.username.toLowerCase()==='admin'?fixtureHash:null);
@@ -100,6 +100,8 @@ try{
  await probe('admin can restore flavor ON','/cakes/1',200,{...json({is_active:true}),method:'PUT'});
  const restored=await probe('ON flavor reappears','/cakes',200);
  assert.deepEqual(JSON.parse(restored.text).cakes.map((c:any)=>c.id),[1,3]);
+ const deletedCake=await probe('admin permanently deletes a flavor','/cakes/1',200,{...json({}),method:'DELETE'});
+ assert.equal(JSON.parse(deletedCake.text).message,'Sabor excluído permanentemente do catálogo.');
  await probe('strict numeric IDs','/cakes/1abc',400);
  await probe('negative price rejected at API','/cakes/1',400,{...json({price:-1}),method:'PUT'});
  await probe('non-finite price rejected at API','/cakes/1',400,{...json({price:'Infinity'}),method:'PUT'});

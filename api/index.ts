@@ -535,7 +535,7 @@ apiRouter.patch('/cakes/:id/stock', requireAdmin, async (req: Request, res: Resp
   }
 });
 
-// Exclusão / Desativação de bolo (Admin)
+// Exclusão permanente de sabor (Admin); o histórico dos pedidos fica preservado.
 apiRouter.delete('/cakes/:id', requireAdmin, async (req: Request, res: Response) => {
   try {
     const id = positiveId(req.params.id);
@@ -550,9 +550,14 @@ apiRouter.delete('/cakes/:id', requireAdmin, async (req: Request, res: Response)
       return;
     }
 
-    res.json({ message: 'Bolo desativado com sucesso.' });
+    res.json({ message: 'Sabor excluído permanentemente do catálogo.' });
   } catch (err) {
-    res.status(500).json({ error: 'Falha ao desativar bolo.' });
+    const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+    if (code === '23503') {
+      res.status(409).json({ error: 'Não foi possível excluir este sabor sem preservar os pedidos vinculados.' });
+      return;
+    }
+    res.status(500).json({ error: 'Falha ao excluir sabor permanentemente.' });
   }
 });
 

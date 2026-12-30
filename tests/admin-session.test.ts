@@ -20,7 +20,7 @@ test('sessão exige registro, revoga no logout, rotaciona no login e falha fecha
     if (!String(input).startsWith('https://session-fixture.supabase.co/')) throw Error('External request blocked');
     const { p_operation: op, p_data: data } = JSON.parse(options.body);
     if (op.startsWith('session_') && unavailable) return new Response('', { status: 503 });
-    if (op === 'health') return Response.json({ ok: true, version: 19 });
+    if (op === 'health') return Response.json({ ok: true, version: 20 });
     if (op === 'admin_hash') return Response.json(hash);
     if (op === 'admin_password_change_required') return Response.json(mustChangePassword);
     if (op === 'login_blocked') return Response.json(false);

@@ -53,9 +53,9 @@ export function InstallAppPrompt() {
   };
 
   return (
-    <div className="mb-3 sm:mb-6 rounded-xl border border-pink-200 bg-white/90 px-3 py-2.5 shadow-sm sm:px-4">
+    <div className="mb-2 sm:mb-3 rounded-lg border border-pink-100 bg-white/75 px-3 py-2 sm:px-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs sm:text-sm text-slate-700">Tenha o cardápio sempre à mão no seu celular.</p>
+        <p className="text-[11px] sm:text-xs text-slate-700">Adicione o cardápio à tela inicial para abrir como um app.</p>
         <button
           type="button"
           onClick={install}
@@ -72,7 +72,7 @@ export function InstallAppPrompt() {
         </p>
       )}
       {!isIos && !installPrompt && (
-        <p className="mt-1 text-[11px] text-slate-500">Se o navegador não abrir a instalação, use o menu dele e escolha “Instalar app” ou “Adicionar à tela inicial”.</p>
+        <p className="mt-1 text-[10px] leading-relaxed text-slate-500">Se não abrir, use o menu do navegador e toque em “Instalar app” ou “Adicionar à tela inicial”.</p>
       )}
     </div>
   );

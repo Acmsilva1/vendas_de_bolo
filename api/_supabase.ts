@@ -38,7 +38,7 @@ export async function supabaseRpc<T>(config: SupabaseConfig, operation: string, 
       throw new Error('Supabase HTTPS: chave secreta inválida ou sem permissão para vendas_backend.');
     }
     if (response.status === 404) {
-      throw new Error('Supabase HTTPS: execute as migrations 012 a 020 no SQL Editor, incluindo 020_troca_senha_primeiro_acesso.sql.');
+      throw new Error('Supabase HTTPS: execute as migrations 012 a 021 no SQL Editor, incluindo 021_exclusao_permanente_sabores.sql.');
     }
     throw new Error(`Supabase HTTPS: operação indisponível (HTTP ${response.status}). Confira a migration 012 e o schema.`);
   }

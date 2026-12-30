@@ -32,7 +32,7 @@ test('troca de senha exige sessão, origem, senha atual e CAS; revoga todas as s
     if (!String(input).startsWith('https://password-fixture.supabase.co/')) throw Error('External request blocked');
     const { p_operation: op, p_data: data } = JSON.parse(options.body);
     calls.push({ op, data });
-    if (op === 'health') return Response.json({ ok: true, version: 19 });
+    if (op === 'health') return Response.json({ ok: true, version: 20 });
     if (op === 'admin_hash') return Response.json(data.username === 'Admin' ? hash : null);
     if (op === 'admin_password_change_required') return Response.json(mustChangePassword);
     if (op === 'session_create') {
