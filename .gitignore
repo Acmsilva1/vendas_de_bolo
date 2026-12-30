@@ -10,6 +10,7 @@ coverage/
 token_telegram_vendas.env
 local_db.env
 runtime.env
+backups/
 .vercel/
 .mensageria/
 .idea/

@@ -2,6 +2,7 @@
 .github
 .local
 .vercel
+backups
 node_modules
 dist
 coverage
