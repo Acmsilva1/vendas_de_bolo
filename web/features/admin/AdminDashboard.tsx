@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChangePasswordModal } from '../../components/ChangePasswordModal';
 import { CatalogImage } from '../catalog/CatalogImage';
+import { adminStockPulseClass, isCriticalStock } from './criticalStock';
 import { PromoTag } from '../catalog/PromoTag';
 import { MAX_PROMO_TAG_LENGTH } from '../../../shared/promo-tag';
 import { motion, AnimatePresence } from 'motion/react';
@@ -822,7 +823,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {cakes.filter(cake => cake.category === category).map(cake => {
                   const isUpdating = updatingStockId === cake.id;
                   const isOut = cake.stock_quantity <= 0;
-                  const isLow = cake.stock_quantity > 0 && cake.stock_quantity <= 2;
+                  const isLow = isCriticalStock(cake.stock_quantity);
+                  const criticalPulseClass = adminStockPulseClass(cake, cakes);
                   const isCombination = cake.category === 'bolos_cobertura';
                   const comboBase = isCombination ? cakes.find(item => item.id === cake.base_cake_id) : undefined;
                   const comboCoverage = isCombination ? cakes.find(item => item.id === cake.coverage_id) : undefined;
@@ -830,7 +832,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   const displayedActive = comboBase && comboCoverage ? comboBase.is_active && comboCoverage.is_active : cake.is_active;
 
                   return (
-                    <tr key={cake.id} className="hover:bg-violet-50/40 transition-colors">
+                    <tr key={cake.id} className={`hover:bg-violet-50/40 transition-colors${criticalPulseClass ? ' ' + criticalPulseClass : ''}`}>
                       {/* Nome e Miniatura */}
                       <td className="py-3 px-4" data-label="Bolo">
                         <div className="stock-item-identity flex items-center gap-3">
