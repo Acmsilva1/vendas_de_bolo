@@ -483,11 +483,6 @@ apiRouter.post('/cakes', requireAdmin, async (req: Request, res: Response) => {
     }
 
     const image = parseImageDataUrl(image_data_url);
-    const imageRequired = validCategory !== 'sobremesas' && validCategory !== 'coberturas';
-    if (imageRequired && !image) {
-      res.status(400).json({ error: 'Selecione uma imagem para o bolo.' });
-      return;
-    }
 
     const newCake = await createCake({
       name: sanitizedName,

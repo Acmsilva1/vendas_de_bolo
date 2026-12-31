@@ -3,6 +3,7 @@ import { APP_VERSION } from '../../version';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChangePasswordModal } from '../../components/ChangePasswordModal';
+import { CatalogImage } from '../catalog/CatalogImage';
 import { motion, AnimatePresence } from 'motion/react';
 import { Cake, Order, AppStats, PixSettingsStatus } from '../../types';
 import {
@@ -334,11 +335,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (!formName.trim()) return;
     if (formCategory !== 'bolos_cobertura' && (!formPrice || !Number.isFinite(Number(formPrice)) || Number(formPrice) < 0)) return;
 
-    const needsImage = formCategory !== 'sobremesas' && formCategory !== 'coberturas';
-    if (!editingCake && needsImage && !formImageDataUrl) {
-      setFormError('Selecione uma foto para este item.');
-      return;
-    }
     if (formCategory === 'bolos_cobertura') {
       const base = cakes.find(cake => cake.id === Number(formBaseCakeId) && cake.category === 'comum');
       const coverage = cakes.find(cake => cake.id === Number(formCoverageId) && cake.category === 'coberturas');
@@ -353,7 +349,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ingredients: formIngredients.split(',').map(item => item.trim()).filter(Boolean),
       category: formCategory,
       ...(formCategory === 'bolos_cobertura' ? { base_cake_id: Number(formBaseCakeId), coverage_id: Number(formCoverageId) } : { price: parseFloat(formPrice), stock_quantity: editingCake?.stock_quantity ?? 1 }),
-      ...(needsImage && formImageDataUrl ? { image_data_url: formImageDataUrl } : {})
+      ...(formImageDataUrl ? { image_data_url: formImageDataUrl } : {})
     };
 
     setIsSavingCake(true);
@@ -439,8 +435,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setFormError('');
     setIsCakeModalOpen(true);
   };
-
-  const formNeedsImage = formCategory !== 'sobremesas' && formCategory !== 'coberturas';
 
   return (
     <div className="admin-dashboard py-4 px-3 sm:py-8 sm:px-6 lg:px-8 max-w-7xl mx-auto font-sans">
@@ -831,8 +825,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {/* Nome e Miniatura */}
                       <td className="py-3 px-4" data-label="Bolo">
                         <div className="stock-item-identity flex items-center gap-3">
-                          <img
-                            src={cake.image_url || '/assets/cake-card.svg'}
+                          <CatalogImage
+                            src={cake.image_url}
                             alt={cake.name}
                             className="w-12 h-12 rounded-xl object-cover border border-violet-200 flex-shrink-0"
                             referrerPolicy="no-referrer"
@@ -1218,8 +1212,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       : formCategory === 'bolos_cobertura'
                         ? 'Monte uma combinação entre um bolo e uma cobertura já cadastrados. O preço é sempre a soma do bolo com a cobertura.'
                       : formCategory === 'sobremesas'
-                        ? 'Sobremesas usam nome, ingredientes e valor unitário; não precisam de foto.'
-                        : 'Este item terá nome, ingredientes, valor unitário e foto.'}
+                        ? 'Sobremesas usam nome, ingredientes e valor unitário; a foto é opcional.'
+                        : 'Este item terá nome, ingredientes, valor unitário e foto opcional.'}
                   </p>
                 </div>
 
@@ -1300,34 +1294,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   />
                 </div>}
 
-                {formNeedsImage && (
-                  <div>
-                    <label className="block text-xs text-slate-700 mb-1">
-                      Foto do item {editingCake ? '(opcional para manter a atual)' : '*'}
-                    </label>
-                    <label className="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-pink-300 bg-pink-50/70 p-3 transition-colors hover:bg-pink-100/70">
-                      <ImagePlus className="h-6 w-6 flex-shrink-0 text-pink-600" />
-                      <span className="min-w-0 text-xs text-slate-700">
-                        {formImageDataUrl ? 'Imagem selecionada — clique para trocar' : 'Escolher foto do dispositivo'}
-                        <span className="mt-0.5 block text-[10px] text-slate-500">PNG, JPG ou WebP • máximo 3 MB</span>
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        required={!editingCake && formNeedsImage}
-                        onChange={event => handleImageChange(event.target.files?.[0])}
-                        className="sr-only"
-                      />
-                    </label>
-                    {(formImageDataUrl || editingCake?.image_url) && (
-                      <img
-                        src={formImageDataUrl || editingCake?.image_url || '/assets/cake-card.svg'}
-                        alt="Prévia do item"
-                        className="mt-2 h-20 w-full rounded-xl border border-violet-200 object-cover"
-                      />
-                    )}
-                  </div>
-                )}
+                <div>
+                  <label className="block text-xs text-slate-700 mb-1">
+                    Foto do item (opcional)
+                  </label>
+                  <label className="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-pink-300 bg-pink-50/70 p-3 transition-colors hover:bg-pink-100/70">
+                    <ImagePlus className="h-6 w-6 flex-shrink-0 text-pink-600" />
+                    <span className="min-w-0 text-xs text-slate-700">
+                      {formImageDataUrl ? 'Imagem selecionada — clique para trocar' : 'Escolher foto do dispositivo'}
+                      <span className="mt-0.5 block text-[10px] text-slate-500">PNG, JPG ou WebP • máximo 3 MB</span>
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={event => handleImageChange(event.target.files?.[0])}
+                      className="sr-only"
+                    />
+                  </label>
+                  {(formImageDataUrl || editingCake) && (
+                    <CatalogImage
+                      src={formImageDataUrl || editingCake?.image_url}
+                      alt="Prévia do item"
+                      className="mt-2 h-20 w-full rounded-xl border border-violet-200 object-cover"
+                    />
+                  )}
+                </div>
 
                 {formError && (
                   <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">

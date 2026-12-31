@@ -8,7 +8,7 @@ interface CatalogImageProps extends Omit<React.ImgHTMLAttributes<HTMLImageElemen
 
 export const CatalogImage: React.FC<CatalogImageProps> = ({ src, ...props }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const current = src || FALLBACK_IMAGE;
+  const current = src?.trim() || FALLBACK_IMAGE;
   return (
     <img
       {...props}

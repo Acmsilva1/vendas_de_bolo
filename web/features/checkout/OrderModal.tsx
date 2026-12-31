@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { CartItem, Order } from '../../types';
 import { reservationClock } from '../../reservations';
+import { CatalogImage } from '../catalog/CatalogImage';
 import { pendingOrderKey, clearPendingOrder } from '../../orderRequest';
 import { createOrderPdf, loadOrderPdfLogo } from '../../orderPdf';
 import { X, Send, ShoppingCart, Trash2, CheckCircle, MapPin, Phone, User, FileText, Download, CreditCard, Copy, Minus, Plus, ArrowLeft, Check, QrCode, PackageCheck, ShieldCheck } from 'lucide-react';
@@ -529,8 +530,8 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                     <div className="space-y-2">
                       {cart.map(item => (
                         <div key={item.cake.id} className={'flex items-start gap-2.5 rounded-xl border p-2 sm:p-3 ' + (item.status === 'expired' ? 'bg-red-50 border-red-200' : 'bg-violet-50/60 border-violet-200/60')}>
-                          <img
-                            src={item.cake.image_url || '/assets/cake-card.svg'}
+                          <CatalogImage
+                            src={item.cake.image_url}
                             alt=""
                             className="h-12 w-12 sm:h-14 sm:w-14 rounded-lg object-cover shrink-0"
                             referrerPolicy="no-referrer"

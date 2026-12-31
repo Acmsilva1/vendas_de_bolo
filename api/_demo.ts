@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { randomBytes } from 'crypto';
+import { parseImageDataUrl } from './_image.js';
 import { encryptPixKey, decryptPixKey } from './_crypto.js';
 import { buildOrderPixPayload } from './_pix.js';
 import { notifyOrderCreated } from './_mensageria.js';
@@ -148,8 +149,19 @@ demoRouter.post('/cart/reservation', sameOrigin, (req, res) => {
 demoRouter.get('/orders', requireAdmin, (req, res) => res.json({ orders: periodOrders(String(req.query.period || 'today')) }));
 demoRouter.get('/stats', requireAdmin, (_req, res) => res.json({ stats: stats() }));
 demoRouter.get('/dashboard', requireAdmin, (req, res) => { const year = Number(req.query.year) || new Date().getFullYear(); res.json({ dashboard: { year, months: Array.from({ length: 12 }, (_, i) => { const rows = orders.filter(o => { const d = new Date(o.created_at); return d.getFullYear() === year && d.getMonth() === i && o.status !== 'cancelado'; }); return { month: i + 1, total: rows.reduce((sum, o) => sum + o.total_amount, 0), orders: rows.length }; }), topCakes: cakes.slice(0, 3).map(c => ({ cake_name: c.name, quantity: 2, total: c.price * 2 })) } }); });
+const demoImageError = (input: unknown): string | null => {
+  try {
+    parseImageDataUrl(input);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Imagem inválida.';
+  }
+};
+
 demoRouter.post('/cakes', requireAdmin, (req, res) => {
   const body = req.body || {};
+  const imageError = demoImageError(body.image_data_url);
+  if (imageError) { res.status(400).json({ error: imageError }); return; }
   const category = String(body.category || 'comum');
   const baseCakeId = Number(body.base_cake_id);
   const coverageId = Number(body.coverage_id);
@@ -172,6 +184,8 @@ demoRouter.put('/cakes/:id', requireAdmin, (req, res) => {
   const cake = cakes.find(c => c.id === Number(req.params.id));
   if (!cake) { res.status(404).json({ error: 'Item não encontrado.' }); return; }
   const body = req.body || {};
+  const imageError = demoImageError(body.image_data_url);
+  if (imageError) { res.status(400).json({ error: imageError }); return; }
   const baseCakeId = Number(body.base_cake_id ?? cake.base_cake_id);
   const coverageId = Number(body.coverage_id ?? cake.coverage_id);
   const nextCategory = String(body.category ?? cake.category);
@@ -194,7 +208,7 @@ demoRouter.put('/cakes/:id', requireAdmin, (req, res) => {
   cake.category = nextCategory;
   if (nextCategory === 'bolos_cobertura') { cake.price = 0; cake.stock_quantity = 0; cake.is_active = true; }
   else if (body.is_active !== undefined) cake.is_active = body.is_active !== false;
-  if (typeof body.image_data_url === 'string') cake.image_url = body.image_data_url;
+  if (typeof body.image_data_url === 'string' && body.image_data_url !== '') cake.image_url = body.image_data_url;
   cake.updated_at = new Date().toISOString();
   res.json({ cake: presentCake(cake) });
 });
