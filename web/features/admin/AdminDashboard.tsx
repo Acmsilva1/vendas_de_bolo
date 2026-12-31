@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChangePasswordModal } from '../../components/ChangePasswordModal';
 import { CatalogImage } from '../catalog/CatalogImage';
+import { PromoTag } from '../catalog/PromoTag';
+import { MAX_PROMO_TAG_LENGTH } from '../../../shared/promo-tag';
 import { motion, AnimatePresence } from 'motion/react';
 import { Cake, Order, AppStats, PixSettingsStatus } from '../../types';
 import {
@@ -78,6 +80,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [formCoverageId, setFormCoverageId] = useState('');
   const [formPrice, setFormPrice] = useState('');
   const [formImageDataUrl, setFormImageDataUrl] = useState('');
+  const [formPromoTag, setFormPromoTag] = useState('');
+  const [showPromoTag, setShowPromoTag] = useState(false);
   const [formError, setFormError] = useState('');
   const [isSavingCake, setIsSavingCake] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{ message: string; action: () => Promise<void> } | null>(null);
@@ -348,7 +352,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       name: formName.trim(),
       ingredients: formIngredients.split(',').map(item => item.trim()).filter(Boolean),
       category: formCategory,
-      ...(formCategory === 'bolos_cobertura' ? { base_cake_id: Number(formBaseCakeId), coverage_id: Number(formCoverageId) } : { price: parseFloat(formPrice), stock_quantity: editingCake?.stock_quantity ?? 1 }),
+      ...(formCategory === 'bolos_cobertura' ? { base_cake_id: Number(formBaseCakeId), coverage_id: Number(formCoverageId), promo_tag: formPromoTag.trim() } : { price: parseFloat(formPrice), stock_quantity: editingCake?.stock_quantity ?? 1 }),
       ...(formImageDataUrl ? { image_data_url: formImageDataUrl } : {})
     };
 
@@ -412,6 +416,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const openNewCakeModal = () => {
     setEditingCake(null);
+    setFormPromoTag('');
+    setShowPromoTag(false);
     setFormName('');
     setFormIngredients('');
     setFormCategory('comum');
@@ -425,6 +431,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const openEditCakeModal = (cake: Cake) => {
     setEditingCake(cake);
+    const promoTag = cake.category === 'bolos_cobertura' ? (cake.promo_tag || '') : '';
+    setFormPromoTag(promoTag);
+    setShowPromoTag(Boolean(promoTag));
     setFormName(cake.name);
     setFormIngredients(cake.ingredients.join(', '));
     setFormCategory(cake.category);
@@ -825,6 +834,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       {/* Nome e Miniatura */}
                       <td className="py-3 px-4" data-label="Bolo">
                         <div className="stock-item-identity flex items-center gap-3">
+                          {isCombination && cake.promo_tag?.trim() ? (
+                            <div className="relative w-20 h-20 flex-shrink-0 overflow-hidden rounded-xl border border-violet-200">
+                              <CatalogImage
+                                src={cake.image_url}
+                                category={cake.category}
+                                alt={cake.name}
+                                className="w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                                loading="lazy"
+                                decoding="async"
+                              />
+                              <PromoTag text={cake.promo_tag} />
+                            </div>
+                          ) : (
                           <CatalogImage
                             src={cake.image_url}
                             category={cake.category}
@@ -834,6 +857,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             loading="lazy"
                             decoding="async"
                           />
+                          )}
                           <div>
                             <div className="stock-item-name font-semibold text-slate-900">{cake.name}</div>
                             {cake.category === 'bolos_cobertura' ? (
@@ -1294,6 +1318,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     className="min-h-11 w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-sm focus:outline-none focus:border-pink-400"
                   />
                 </div>}
+
+                {formCategory === 'bolos_cobertura' && (
+                  <div>
+                    {showPromoTag ? (
+                      <>
+                        <label htmlFor="cake-promo-tag" className="mb-1 block text-xs text-slate-700">Tag promocional (opcional)</label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            id="cake-promo-tag"
+                            type="text"
+                            maxLength={MAX_PROMO_TAG_LENGTH}
+                            value={formPromoTag}
+                            onChange={event => setFormPromoTag(event.target.value)}
+                            placeholder="Ex: Raspas de limão"
+                            className="min-h-11 min-w-0 flex-1 rounded-xl border border-violet-200 bg-violet-50 px-3 text-sm text-slate-900"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => { setFormPromoTag(''); setShowPromoTag(false); }}
+                            aria-label="Remover tag promocional"
+                            className="min-h-11 rounded-xl px-3 text-xs font-medium text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                          >
+                            Remover
+                          </button>
+                        </div>
+                        <p className="mt-1 text-[10px] text-slate-500">{formPromoTag.length}/{MAX_PROMO_TAG_LENGTH} caracteres</p>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setShowPromoTag(true)}
+                        className="min-h-9 rounded-xl border border-dashed border-pink-300 bg-pink-50 px-3 text-xs font-semibold text-pink-800 hover:bg-pink-100"
+                      >
+                        + Adicionar tag
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs text-slate-700 mb-1">

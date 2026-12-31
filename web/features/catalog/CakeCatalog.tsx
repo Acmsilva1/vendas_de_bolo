@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Cake as CakeType, CakeCoverageOption, CartItem } from '../../types';
 import { filterCatalogItems } from './model/catalogSearch';
 import { CatalogImage } from './CatalogImage';
+import { PromoTag } from './PromoTag';
 import { ShoppingBag, Plus, Minus, Send, Sparkles, AlertTriangle, CheckCircle2, XCircle, CakeSlice, Banknote, Motorbike, Search, X } from 'lucide-react';
 
 interface CakeCatalogProps {
@@ -208,7 +209,8 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                     loading="lazy"
                     decoding="async"
                   />
-                  {selectedCoverage && (
+                  <PromoTag text={selectedCoverage ? selectedCoverage.promo_tag : cake.category === 'bolos_cobertura' ? cake.promo_tag : ''} />
+                  {selectedCoverage && !selectedCoverage.promo_tag?.trim() && (
                       <span className="absolute left-1 top-1 max-w-[calc(100%-0.5rem)] truncate rounded-full border border-white/60 bg-white/95 px-1.5 py-0.5 text-[8px] font-bold text-pink-800 shadow-sm">
                       Cobertura selecionada
                     </span>
@@ -392,7 +394,10 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                     onClick={() => setPendingCoverageId(option.id)}
                     className={`overflow-hidden rounded-xl border text-left transition-colors ${pendingCoverageId === option.id ? 'border-pink-600 ring-2 ring-pink-200' : 'border-violet-100 hover:border-pink-300'}`}
                   >
-                    <CatalogImage src={option.image_url} category="bolos_cobertura" alt="" className="h-20 w-full object-cover" />
+                    <span className="relative block overflow-hidden">
+                      <CatalogImage src={option.image_url} category="bolos_cobertura" alt="" className="block h-20 w-full object-cover" />
+                      <PromoTag text={option.promo_tag} />
+                    </span>
                     <span className="block px-2 pt-2 text-sm font-semibold text-slate-800">{option.name}</span>
                     <span className="block px-2 pb-2 text-xs font-bold text-pink-700">R$ {option.price.toFixed(2).replace('.', ',')}</span>
                   </button>

@@ -1,4 +1,5 @@
 import { isItemCategory } from '../shared/categories.js';
+import { normalizePromoTag } from '../shared/promo-tag.js';
 import { validNewAdminPassword, ADMIN_PASSWORD_HELP } from '../shared/admin-password.js';
 import { createHmac, randomBytes } from 'crypto';
 import { positiveId, finiteNumber, validOrderItems, validIdempotencyKey, validReservationToken, MAX_PRICE, MAX_STOCK } from './_validation.js';
@@ -380,6 +381,7 @@ apiRouter.get('/cakes', async (req: Request, res: Response) => {
             id: combo.id,
             name: combo.name,
             image_url: combo.image_url,
+            promo_tag: combo.promo_tag || '',
             price: Math.round((base.price + coverage.price) * 100) / 100,
             stock_quantity: available,
             ingredients: [...new Set([...base.ingredients, ...coverage.ingredients])],
@@ -448,7 +450,7 @@ apiRouter.get('/cakes/:id', async (req: Request, res: Response) => {
 // Criar novo bolo (Admin)
 apiRouter.post('/cakes', requireAdmin, async (req: Request, res: Response) => {
   try {
-    const { name, ingredients, category, price, stock_quantity, image_data_url, base_cake_id, coverage_id } = req.body;
+    const { name, ingredients, category, price, stock_quantity, image_data_url, base_cake_id, coverage_id, promo_tag } = req.body;
 
     const sanitizedName = sanitize(name, 100);
     if (!sanitizedName) {
@@ -482,6 +484,9 @@ apiRouter.post('/cakes', requireAdmin, async (req: Request, res: Response) => {
       return;
     }
 
+    const promoTag = normalizePromoTag(validCategory, promo_tag);
+    if (promoTag.error) { res.status(400).json({ error: promoTag.error }); return; }
+
     const image = parseImageDataUrl(image_data_url);
 
     const newCake = await createCake({
@@ -493,7 +498,8 @@ apiRouter.post('/cakes', requireAdmin, async (req: Request, res: Response) => {
       image_url: '',
       is_active: true,
       base_cake_id: baseCakeId,
-      coverage_id: coverageId
+      coverage_id: coverageId,
+      promo_tag: promoTag.value
     }, image);
 
     res.status(201).json({ cake: newCake, message: 'Item cadastrado com sucesso!' });
@@ -516,7 +522,7 @@ apiRouter.put('/cakes/:id', requireAdmin, async (req: Request, res: Response) =>
       return;
     }
 
-    const { name, ingredients, category, price, stock_quantity, image_data_url, is_active, base_cake_id, coverage_id } = req.body;
+    const { name, ingredients, category, price, stock_quantity, image_data_url, is_active, base_cake_id, coverage_id, promo_tag } = req.body;
     const existing = await getCakeById(id);
     if (!existing) {
       res.status(404).json({ error: 'Bolo não encontrado.' });
@@ -576,6 +582,14 @@ apiRouter.put('/cakes/:id', requireAdmin, async (req: Request, res: Response) =>
         if (typeof is_active !== 'boolean') { res.status(400).json({ error: 'Estado ativo inválido.' }); return; }
         updateData.is_active = is_active;
       }
+    }
+
+    if (!isCombination) {
+      updateData.promo_tag = '';
+    } else if (promo_tag !== undefined || existing.category !== 'bolos_cobertura') {
+      const promoTag = normalizePromoTag(nextCategory, promo_tag);
+      if (promoTag.error) { res.status(400).json({ error: promoTag.error }); return; }
+      updateData.promo_tag = promoTag.value;
     }
 
     const image = parseImageDataUrl(image_data_url);

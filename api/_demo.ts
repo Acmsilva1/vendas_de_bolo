@@ -1,12 +1,13 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { randomBytes } from 'crypto';
 import { parseImageDataUrl } from './_image.js';
+import { normalizePromoTag } from '../shared/promo-tag.js';
 import { encryptPixKey, decryptPixKey } from './_crypto.js';
 import { buildOrderPixPayload } from './_pix.js';
 import { notifyOrderCreated } from './_mensageria.js';
 
-type CoverageOption = { id: number; name: string; image_url: string; price: number; stock_quantity: number; ingredients: string[]; base_cake_id: number; coverage_id: number; coverage_name: string };
-type Cake = { id: number; name: string; ingredients: string[]; category: string; price: number; stock_quantity: number; image_url: string; is_active: boolean; created_at: string; updated_at: string; coverage_options?: CoverageOption[]; selected_coverage?: CoverageOption; base_cake_id?: number; coverage_id?: number };
+type CoverageOption = { id: number; name: string; image_url: string; promo_tag?: string; price: number; stock_quantity: number; ingredients: string[]; base_cake_id: number; coverage_id: number; coverage_name: string };
+type Cake = { id: number; name: string; ingredients: string[]; category: string; price: number; stock_quantity: number; image_url: string; promo_tag?: string; is_active: boolean; created_at: string; updated_at: string; coverage_options?: CoverageOption[]; selected_coverage?: CoverageOption; base_cake_id?: number; coverage_id?: number };
 type DemoOrder = { id: number; order_code: string; customer_name: string; customer_phone: string; delivery_block: string; delivery_apartment: string; notes: string; payment_method: 'pix' | 'credito'; total_amount: number; status: string; created_at: string; updated_at: string; items: { id: number; cake_id: number; cake_name: string; quantity: number; unit_price: number; subtotal: number }[] };
 
 const now = new Date().toISOString();
@@ -90,7 +91,7 @@ function publicCakeList(): Cake[] {
       coverage_options: cakes.filter(combo => combo.category === 'bolos_cobertura' && derivedActive(combo) && combo.base_cake_id === cake.id && combinationStock(combo) > 0)
         .map(combo => {
           const coverage = cakes.find(item => item.id === combo.coverage_id);
-          return { id: combo.id, name: combo.name, image_url: combo.image_url, price: derivedPrice(combo), stock_quantity: combinationStock(combo), ingredients: combo.ingredients, base_cake_id: cake.id, coverage_id: combo.coverage_id || 0, coverage_name: coverage?.name || '' };
+          return { id: combo.id, name: combo.name, image_url: combo.image_url, promo_tag: combo.promo_tag || '', price: derivedPrice(combo), stock_quantity: combinationStock(combo), ingredients: combo.ingredients, base_cake_id: cake.id, coverage_id: combo.coverage_id || 0, coverage_name: coverage?.name || '' };
         })
     } : cake);
 }
@@ -163,6 +164,8 @@ demoRouter.post('/cakes', requireAdmin, (req, res) => {
   const imageError = demoImageError(body.image_data_url);
   if (imageError) { res.status(400).json({ error: imageError }); return; }
   const category = String(body.category || 'comum');
+  const promoTag = normalizePromoTag(category, body.promo_tag);
+  if (promoTag.error) { res.status(400).json({ error: promoTag.error }); return; }
   const baseCakeId = Number(body.base_cake_id);
   const coverageId = Number(body.coverage_id);
   const baseCake = cakes.find(item => item.id === baseCakeId && item.category === 'comum');
@@ -174,6 +177,7 @@ demoRouter.post('/cakes', requireAdmin, (req, res) => {
     ingredients: category === 'bolos_cobertura' ? [...new Set([...(baseCake?.ingredients || []), ...(coverage?.ingredients || [])])] : Array.isArray(body.ingredients) ? body.ingredients : [],
     category, price: category === 'bolos_cobertura' ? 0 : Number(body.price) || 0, stock_quantity: category === 'bolos_cobertura' ? 0 : Number(body.stock_quantity) || 1,
     image_url: String(body.image_data_url || body.image_url || ''), is_active: category === 'bolos_cobertura' ? true : body.is_active !== false,
+    promo_tag: promoTag.value,
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
     ...(category === 'bolos_cobertura' ? { base_cake_id: baseCakeId, coverage_id: coverageId } : {})
   };
@@ -189,6 +193,8 @@ demoRouter.put('/cakes/:id', requireAdmin, (req, res) => {
   const baseCakeId = Number(body.base_cake_id ?? cake.base_cake_id);
   const coverageId = Number(body.coverage_id ?? cake.coverage_id);
   const nextCategory = String(body.category ?? cake.category);
+  const promoTag = normalizePromoTag(nextCategory, body.promo_tag !== undefined ? body.promo_tag : cake.category === 'bolos_cobertura' ? cake.promo_tag : '');
+  if (promoTag.error) { res.status(400).json({ error: promoTag.error }); return; }
   if (nextCategory === 'bolos_cobertura') {
     const baseCake = cakes.find(item => item.id === baseCakeId && item.category === 'comum');
     const coverage = cakes.find(item => item.id === coverageId && item.category === 'coberturas');
@@ -206,6 +212,7 @@ demoRouter.put('/cakes/:id', requireAdmin, (req, res) => {
   if (nextCategory !== 'bolos_cobertura' && body.price !== undefined) cake.price = Number(body.price) || 0;
   if (nextCategory !== 'bolos_cobertura' && body.stock_quantity !== undefined) { const nextStock = Number(body.stock_quantity) || 0; if (nextStock < reservedUnits(cake.id)) { res.status(409).json({ error: 'Há unidades reservadas. Aguarde a expiração antes de reduzir o estoque.' }); return; } cake.stock_quantity = nextStock; }
   cake.category = nextCategory;
+  cake.promo_tag = promoTag.value;
   if (nextCategory === 'bolos_cobertura') { cake.price = 0; cake.stock_quantity = 0; cake.is_active = true; }
   else if (body.is_active !== undefined) cake.is_active = body.is_active !== false;
   if (typeof body.image_data_url === 'string' && body.image_data_url !== '') cake.image_url = body.image_data_url;

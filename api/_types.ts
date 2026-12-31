@@ -8,6 +8,7 @@ export interface Cake {
   price: number;
   stock_quantity: number;
   image_url: string;
+  promo_tag?: string;
   is_active: boolean;
   created_at?: string;
   updated_at?: string;

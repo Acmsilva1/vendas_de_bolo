@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS vendas_de_bolo.bolos (
   ativo BOOLEAN NOT NULL DEFAULT TRUE,
   bolo_base_id INTEGER REFERENCES vendas_de_bolo.bolos(id) ON DELETE CASCADE,
   cobertura_id INTEGER REFERENCES vendas_de_bolo.bolos(id) ON DELETE CASCADE,
+  tag_promocional VARCHAR(40) NOT NULL DEFAULT '',
   criado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
   atualizado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -84,6 +85,9 @@ ALTER TABLE vendas_de_bolo.bolos
   ADD COLUMN IF NOT EXISTS bolo_base_id INTEGER REFERENCES vendas_de_bolo.bolos(id) ON DELETE CASCADE;
 ALTER TABLE vendas_de_bolo.bolos
   ADD COLUMN IF NOT EXISTS cobertura_id INTEGER REFERENCES vendas_de_bolo.bolos(id) ON DELETE CASCADE;
+
+ALTER TABLE vendas_de_bolo.bolos
+  ADD COLUMN IF NOT EXISTS tag_promocional VARCHAR(40) NOT NULL DEFAULT '';
 
 ALTER TABLE vendas_de_bolo.bolos DROP CONSTRAINT IF EXISTS bolos_categoria_check;
 ALTER TABLE vendas_de_bolo.bolos ADD CONSTRAINT bolos_categoria_check

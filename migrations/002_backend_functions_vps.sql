@@ -49,7 +49,8 @@ AS $function$
     'created_at', c.criado_em,
     'updated_at', c.atualizado_em,
     'base_cake_id', c.bolo_base_id,
-    'coverage_id', c.cobertura_id
+    'coverage_id', c.cobertura_id,
+    'promo_tag', CASE WHEN c.categoria = 'bolos_cobertura' THEN c.tag_promocional ELSE '' END
   );
 $function$;
 
@@ -296,6 +297,7 @@ BEGIN
         imagem_tipo = COALESCE(p_data->'image'->>'mimeType', imagem_tipo),
         bolo_base_id = base_id,
         cobertura_id = coverage_id,
+        tag_promocional = CASE WHEN p_data ? 'promo_tag' THEN btrim(COALESCE(p_data->>'promo_tag', '')) ELSE tag_promocional END,
         atualizado_em = CURRENT_TIMESTAMP
         WHERE id = c.id RETURNING * INTO c;
     ELSE
@@ -311,6 +313,7 @@ BEGIN
         imagem_tipo = COALESCE(p_data->'image'->>'mimeType', imagem_tipo),
         bolo_base_id = NULL,
         cobertura_id = NULL,
+        tag_promocional = '',
         atualizado_em = CURRENT_TIMESTAMP
         WHERE id = c.id RETURNING * INTO c;
     END IF;
@@ -816,10 +819,11 @@ BEGIN
         PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
         RETURN 'null'::jsonb;
       END IF;
-      INSERT INTO vendas_de_bolo.bolos(nome, ingredientes, categoria, preco, quantidade_disponivel, imagem_url, ativo, imagem_dados, imagem_tipo, bolo_base_id, cobertura_id)
+      INSERT INTO vendas_de_bolo.bolos(nome, ingredientes, categoria, preco, quantidade_disponivel, imagem_url, ativo, imagem_dados, imagem_tipo, bolo_base_id, cobertura_id, tag_promocional)
         VALUES (p_data->>'name', ARRAY(SELECT jsonb_array_elements_text(p_data->'ingredients')), 'bolos_cobertura',
           0, 0, COALESCE(p_data->>'image_url', ''),
-          true, decode(p_data->'image'->>'hex', 'hex'), p_data->'image'->>'mimeType', base_id, coverage_id)
+          true, decode(p_data->'image'->>'hex', 'hex'), p_data->'image'->>'mimeType', base_id, coverage_id,
+          btrim(COALESCE(p_data->>'promo_tag', '')))
         RETURNING * INTO c;
     ELSE
       INSERT INTO vendas_de_bolo.bolos

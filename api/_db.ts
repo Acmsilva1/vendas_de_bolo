@@ -19,6 +19,7 @@ const cakeColumns = `
   categoria AS category,
   bolo_base_id AS base_cake_id,
   cobertura_id AS coverage_id,
+  tag_promocional AS promo_tag,
   preco AS price,
   quantidade_disponivel AS stock_quantity,
   CASE
@@ -334,8 +335,8 @@ export async function createCake(
 ): Promise<Cake> {
   if (supabaseConfig) return supabaseRpc(supabaseConfig, 'cake_create', { ...data, image: encodeImage(image) });
   const result = await requirePool().query(
-    `INSERT INTO bolos (nome, ingredientes, categoria, preco, quantidade_disponivel, imagem_url, ativo, imagem_dados, imagem_tipo, bolo_base_id, cobertura_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    `INSERT INTO bolos (nome, ingredientes, categoria, preco, quantidade_disponivel, imagem_url, ativo, imagem_dados, imagem_tipo, bolo_base_id, cobertura_id, tag_promocional)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      RETURNING ${cakeColumns}`,
     [
       data.name,
@@ -348,7 +349,8 @@ export async function createCake(
       image?.buffer || null,
       image?.mimeType || null,
       data.base_cake_id ?? null,
-      data.coverage_id ?? null
+      data.coverage_id ?? null,
+      data.category === 'bolos_cobertura' ? (data.promo_tag ?? '').trim() : ''
     ]
   );
   const created = mapCake(result.rows[0]);

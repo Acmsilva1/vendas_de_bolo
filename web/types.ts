@@ -8,6 +8,7 @@ export interface Cake {
   price: number;
   stock_quantity: number;
   image_url: string;
+  promo_tag?: string;
   is_active: boolean;
   created_at?: string;
   updated_at?: string;
@@ -21,6 +22,7 @@ export interface CakeCoverageOption {
   id: number;
   name: string;
   image_url: string;
+  promo_tag?: string;
   price: number;
   stock_quantity?: number;
   ingredients?: string[];
