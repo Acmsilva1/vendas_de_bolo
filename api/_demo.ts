@@ -1,9 +1,12 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { randomBytes } from 'crypto';
+import { encryptPixKey, decryptPixKey } from './_crypto.js';
+import { buildOrderPixPayload } from './_pix.js';
+import { notifyOrderCreated } from './_mensageria.js';
 
 type CoverageOption = { id: number; name: string; image_url: string; price: number; stock_quantity: number; ingredients: string[]; base_cake_id: number; coverage_id: number; coverage_name: string };
 type Cake = { id: number; name: string; ingredients: string[]; category: string; price: number; stock_quantity: number; image_url: string; is_active: boolean; created_at: string; updated_at: string; coverage_options?: CoverageOption[]; selected_coverage?: CoverageOption; base_cake_id?: number; coverage_id?: number };
-type DemoOrder = { id: number; order_code: string; customer_name: string; customer_phone: string; delivery_block: string; delivery_apartment: string; notes: string; payment_method: 'pix' | 'credito'; total_amount: number; status: string; telegram_sent: boolean; created_at: string; updated_at: string; items: { id: number; cake_id: number; cake_name: string; quantity: number; unit_price: number; subtotal: number }[] };
+type DemoOrder = { id: number; order_code: string; customer_name: string; customer_phone: string; delivery_block: string; delivery_apartment: string; notes: string; payment_method: 'pix' | 'credito'; total_amount: number; status: string; created_at: string; updated_at: string; items: { id: number; cake_id: number; cake_name: string; quantity: number; unit_price: number; subtotal: number }[] };
 
 const now = new Date().toISOString();
 const sampleCakes: Cake[] = [
@@ -30,10 +33,12 @@ const today = new Date();
 const earlier = new Date(today.getTime() - 2 * 60 * 60 * 1000).toISOString();
 let cakes = structuredClone(sampleCakes);
 let orders: DemoOrder[] = [
-  { id: 1, order_code: 'DEMO-1001', customer_name: 'Mariana Costa', customer_phone: '(11) 98888-1111', delivery_block: 'Ipê', delivery_apartment: '12', notes: 'Entregar na portaria', payment_method: 'pix', total_amount: 40, status: 'confirmado', telegram_sent: false, created_at: earlier, updated_at: earlier, items: [{ id: 1, cake_id: 1, cake_name: 'Bolo de chocolate', quantity: 2, unit_price: 20, subtotal: 40 }] },
-  { id: 2, order_code: 'DEMO-1002', customer_name: 'Rafael Lima', customer_phone: '(11) 97777-2222', delivery_block: 'Acácia', delivery_apartment: '34', notes: '', payment_method: 'credito', total_amount: 38, status: 'pendente', telegram_sent: false, created_at: now, updated_at: now, items: [{ id: 2, cake_id: 3, cake_name: 'Empadão de frango', quantity: 1, unit_price: 38, subtotal: 38 }] }
+  { id: 1, order_code: 'DEMO-1001', customer_name: 'Mariana Costa', customer_phone: '(11) 98888-1111', delivery_block: 'Ipê', delivery_apartment: '12', notes: 'Entregar na portaria', payment_method: 'pix', total_amount: 40, status: 'confirmado', created_at: earlier, updated_at: earlier, items: [{ id: 1, cake_id: 1, cake_name: 'Bolo de chocolate', quantity: 2, unit_price: 20, subtotal: 40 }] },
+  { id: 2, order_code: 'DEMO-1002', customer_name: 'Rafael Lima', customer_phone: '(11) 97777-2222', delivery_block: 'Acácia', delivery_apartment: '34', notes: '', payment_method: 'credito', total_amount: 38, status: 'pendente', created_at: now, updated_at: now, items: [{ id: 2, cake_id: 3, cake_name: 'Empadão de frango', quantity: 1, unit_price: 38, subtotal: 38 }] }
 ];
 let isOpen = true;
+let demoPixEncrypted: string | null = null;
+let demoPixHash: string | null = null;
 let nextCakeId = 19;
 let nextOrderId = 3;
 const sessions = new Set<string>();
@@ -84,6 +89,24 @@ demoRouter.get('/cakes', (req, res) => {
 });
 demoRouter.get('/cakes/:id/image', (req, res) => { const cake = cakes.find(c => c.id === Number(req.params.id)); if (!cake || (!isAdmin(req) && (cake.category === 'coberturas' || (cake.category === 'bolos_cobertura' && combinationStock(cake) <= 0)))) { res.status(404).end(); return; } res.redirect(cake.image_url); });
 demoRouter.get('/store/status', (_req, res) => res.json({ store: store() }));
+demoRouter.get('/pix/status', (_req, res) => res.json({ pixConfigured: Boolean(demoPixEncrypted && demoPixHash), pixKeyHash: demoPixHash }));
+demoRouter.get('/admin/pix', requireAdmin, (_req, res) => res.json({ pixConfigured: Boolean(demoPixEncrypted && demoPixHash), pixKeyHash: demoPixHash }));
+demoRouter.put('/admin/pix', requireAdmin, (req, res) => {
+  try {
+    const { encrypted, hash } = encryptPixKey(typeof req.body?.pixKey === 'string' ? req.body.pixKey : '');
+    demoPixEncrypted = encrypted;
+    demoPixHash = hash;
+    res.json({ pixConfigured: true, pixKeyHash: hash, message: 'Chave PIX salva com criptografia (modo demo).' });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Chave PIX inválida.' });
+  }
+});
+demoRouter.delete('/admin/pix', requireAdmin, (_req, res) => {
+  demoPixEncrypted = null;
+  demoPixHash = null;
+  res.json({ pixConfigured: false, pixKeyHash: null, message: 'Chave PIX removida (modo demo).' });
+});
+
 demoRouter.put('/store/status', requireAdmin, (req, res) => { if (typeof req.body?.is_open !== 'boolean') { res.status(400).json({ error: 'Informe se a loja está aberta ou fechada.' }); return; } isOpen = req.body.is_open; res.json({ store: store() }); });
 demoRouter.get('/cart/reservation', (req, res) => { const token = req.header('X-Cart-Token') || ''; const value = reservations.get(token) || { items: [], version: 0, expires_at: new Date(Date.now() + reservationTtlMs).toISOString() }; res.json({ success: true, cart: reservationCart(value) }); });
 demoRouter.post('/cart/reservation', sameOrigin, (req, res) => {
@@ -168,4 +191,22 @@ demoRouter.delete('/cakes/:id', requireAdmin, (req, res) => {
 });
 demoRouter.delete('/orders/:id', requireAdmin, (req, res) => { orders = orders.filter(o => o.id !== Number(req.params.id)); res.status(204).end(); });
 demoRouter.patch('/orders/:id/status', requireAdmin, (req, res) => { const order = orders.find(o => o.id === Number(req.params.id)); if (!order) { res.status(404).json({ error: 'Pedido não encontrado.' }); return; } order.status = String(req.body?.status || order.status); order.updated_at = new Date().toISOString(); res.json({ order, message: 'Status atualizado.' }); });
-demoRouter.post('/orders', sameOrigin, (req, res) => { const b = req.body || {}; const token = req.header('X-Cart-Token') || ''; const reserved = reservations.get(token); const requested = Array.isArray(b.items) ? b.items as { cake_id: number; quantity: number }[] : []; const orderItems = requested.flatMap((item, index) => { const cake = cakes.find(candidate => candidate.id === item.cake_id); if (!cake || cake.category === 'coberturas' || combinationStock(cake) < item.quantity || !reserved?.items.some(value => value.cake_id === item.cake_id)) return []; return [{ id: index + 1, cake_id: cake.id, cake_name: cake.name, quantity: item.quantity, unit_price: cake.price, subtotal: cake.price * item.quantity }]; }); if (orderItems.length !== requested.length) { res.status(409).json({ error: 'Uma das combinações não está mais disponível. Atualize a sacola.' }); return; } const order: DemoOrder = { id: nextOrderId++, order_code: `DEMO-${1000 + nextOrderId}`, customer_name: String(b.customer_name || b.customerName || 'Cliente de demonstração'), customer_phone: String(b.customer_phone || b.phone || ''), delivery_block: String(b.delivery_block || ''), delivery_apartment: String(b.delivery_apartment || ''), notes: String(b.notes || ''), payment_method: b.payment_method === 'credito' ? 'credito' : 'pix', total_amount: orderItems.reduce((sum, item) => sum + item.subtotal, 0), status: 'pendente', telegram_sent: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), items: orderItems }; orders.unshift(order); reservations.delete(token); res.status(201).json({ order, telegramSent: false, message: 'Reserva fictícia confirmada no modo demo local.' }); });
+demoRouter.post('/orders', sameOrigin, (req, res) => { const b = req.body || {}; const token = req.header('X-Cart-Token') || ''; const reserved = reservations.get(token); const requested = Array.isArray(b.items) ? b.items as { cake_id: number; quantity: number }[] : []; const orderItems = requested.flatMap((item, index) => { const cake = cakes.find(candidate => candidate.id === item.cake_id); if (!cake || cake.category === 'coberturas' || combinationStock(cake) < item.quantity || !reserved?.items.some(value => value.cake_id === item.cake_id)) return []; return [{ id: index + 1, cake_id: cake.id, cake_name: cake.name, quantity: item.quantity, unit_price: cake.price, subtotal: cake.price * item.quantity }]; }); if (orderItems.length !== requested.length) { res.status(409).json({ error: 'Uma das combinações não está mais disponível. Atualize a sacola.' }); return; } const order: DemoOrder = { id: nextOrderId++, order_code: `DEMO-${1000 + nextOrderId}`, customer_name: String(b.customer_name || b.customerName || 'Cliente de demonstração'), customer_phone: String(b.customer_phone || b.phone || ''), delivery_block: String(b.delivery_block || ''), delivery_apartment: String(b.delivery_apartment || ''), notes: String(b.notes || ''), payment_method: b.payment_method === 'credito' ? 'credito' : 'pix', total_amount: orderItems.reduce((sum, item) => sum + item.subtotal, 0), status: 'pendente', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), items: orderItems }; orders.unshift(order); reservations.delete(token); const responseOrder: DemoOrder & { pix_payload?: string | null; pix_txid?: string | null } = { ...order };
+  if (responseOrder.payment_method === 'pix') {
+    if (demoPixEncrypted) {
+      const pix = buildOrderPixPayload(decryptPixKey(demoPixEncrypted), responseOrder.id, responseOrder.total_amount);
+      responseOrder.pix_payload = pix.pix_payload;
+      responseOrder.pix_txid = pix.pix_txid;
+    } else {
+      responseOrder.pix_payload = null;
+      responseOrder.pix_txid = null;
+    }
+  }
+  res.status(201).json({ order: responseOrder, message: 'Reserva confirmada! Em breve o vendedor entrará em contato pelo WhatsApp para informar o prazo de entrega.' });
+  void notifyOrderCreated(responseOrder).then(result => {
+    if (result.skipped) return;
+    if (result.sent) console.log(`[Mensageria] Pedido #${responseOrder.order_code} enfileirado (demo).`);
+    else console.error(`[Mensageria] Pedido #${responseOrder.order_code} não notificado: ${result.error || result.status || 'falha'}`);
+  }).catch(() => {
+    console.error('[Mensageria] Falha inesperada na notificação demo; pedido preservado.');
+  }); });

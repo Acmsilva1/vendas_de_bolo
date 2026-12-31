@@ -27,6 +27,7 @@ export interface OrderItem {
 
 export type OrderStatus = 'pendente' | 'confirmado' | 'preparando' | 'pronto' | 'entregue' | 'cancelado';
 export type PaymentMethod = 'pix' | 'credito';
+
 export interface Order {
   id: number;
   order_code: string;
@@ -38,7 +39,8 @@ export interface Order {
   payment_method: PaymentMethod;
   total_amount: number;
   status: OrderStatus;
-  telegram_sent: boolean;
+  pix_payload?: string | null;
+  pix_txid?: string | null;
   created_at: string;
   updated_at: string;
   items: OrderItem[];
@@ -59,14 +61,13 @@ export interface AppStats {
   totalCakes: number;
   activeCakes: number;
   totalUnitsInStock: number;
-  lowStockCount: number; // <= 2 unidades
+  lowStockCount: number;
   pendingOrdersCount: number;
   totalOrdersCount: number;
   estimatedRevenue: number;
 }
 
-export interface TelegramSettings {
-  adminUsername: string;
-  adminName: string;
-  botConfigured: boolean;
+export interface PixSettingsStatus {
+  pixConfigured: boolean;
+  pixKeyHash: string | null;
 }

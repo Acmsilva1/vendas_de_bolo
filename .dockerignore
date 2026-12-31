@@ -8,8 +8,7 @@ dist
 coverage
 tests
 docs
-local_db.env
-runtime.env
-token_telegram_vendas.env
-migrations/009_admin_inicial.local.sql
+.env
+.env*
+*.env
 *.log

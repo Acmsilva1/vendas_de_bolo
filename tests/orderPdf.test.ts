@@ -6,8 +6,7 @@ import type { Order } from '../web/types';
 const order: Order = {
   id: 42, order_code: 'RES-EXEMPLO', customer_name: 'Cliente Fictício', customer_phone: '27900000000',
   delivery_block: 'A', delivery_apartment: '101', notes: 'Sem açúcar adicional.\nEntregar na portaria.',
-  payment_method: 'credito', total_amount: 42, status: 'pendente', telegram_sent: false,
-  created_at: '2026-10-20T01:30:00.000Z', updated_at: '2026-10-20T01:30:00.000Z',
+  payment_method: 'credito', total_amount: 42, status: 'pendente', created_at: '2026-10-20T01:30:00.000Z', updated_at: '2026-10-20T01:30:00.000Z',
   items: [{ cake_id: 1, cake_name: 'Bolo de maçã com canela', quantity: 2, unit_price: 21, subtotal: 42 }]
 };
 

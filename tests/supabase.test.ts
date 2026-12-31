@@ -5,7 +5,7 @@ import {
   initDatabase, isPostgresActive, verifyAdminCredentials, hashPassword,
   getStoreStatus, setStoreStatus, getAllCakes, getCakeImage, createCake, updateCake, updateStock, deleteCake,
   createOrder, getAllOrders, updateOrderStatus, deleteOrder, getAnnualSalesStats,
-  isLoginBlocked, registerLoginFailure, clearLoginFailures, updateTelegramDelivery
+  isLoginBlocked, registerLoginFailure, clearLoginFailures
 } from '../api/_db.js';
 
 const config = { url: 'https://example.supabase.co', key: 'sb_secret_test_only' };
@@ -100,7 +100,6 @@ test('repositorio HTTPS prioriza URL_SUPABASE, valida senha no backend e preserv
   await isLoginBlocked('key');
   await registerLoginFailure('key', 5);
   await clearLoginFailures('key');
-  await updateTelegramDelivery(1, false, 'desativado');
   assert.equal(calls[0].p_operation, 'health');
   assert.equal(calls.some(call => JSON.stringify(call.p_data).includes('test-password')), false);
   assert.deepEqual(calls.find(call => call.p_operation === 'cake_create')?.p_data.image, { hex: '0102', mimeType: 'image/png' });
@@ -112,7 +111,7 @@ test('repositorio HTTPS prioriza URL_SUPABASE, valida senha no backend e preserv
   mock.mock.mockImplementation(async () => Response.json({ ok: true }));
   const outdated = await initDatabase();
   assert.equal(outdated.isPostgres, false);
-  assert.match(outdated.message, /021_exclusao_permanente_sabores/);
+  assert.match(outdated.message, /versão incompatível/);
   // HTTPS errors must fail closed; never fall back to an old DATABASE_URL.
   mock.mock.mockImplementation(async () => new Response('', { status: 401 }));
   assert.equal((await initDatabase()).isPostgres, false);

@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChangePasswordModal } from '../../components/ChangePasswordModal';
 import { motion, AnimatePresence } from 'motion/react';
-import { Cake, Order, AppStats } from '../../types';
+import { Cake, Order, AppStats, PixSettingsStatus } from '../../types';
 import {
   Package,
   Plus,
@@ -58,6 +58,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [historyPeriod, setHistoryPeriod] = useState<`month-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12}`>(`month-${currentMonth as '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12'}`);
   const [stats, setStats] = useState<AppStats | null>(null);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [pixStatus, setPixStatus] = useState<PixSettingsStatus>({ pixConfigured: false, pixKeyHash: null });
+  const [pixKeyInput, setPixKeyInput] = useState('');
+  const [savingPix, setSavingPix] = useState(false);
   const [updatingStockId, setUpdatingStockId] = useState<number | null>(null);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
 
@@ -90,10 +93,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const fetchOrdersAndStats = async (period: 'today' | `month-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12}` | 'all' = 'today') => {
     setLoadingOrders(true);
     try {
-      const [ordersRes, statsRes, dashboardRes] = await Promise.all([
+      const [ordersRes, statsRes, dashboardRes, pixRes] = await Promise.all([
         fetch(`/api/orders?period=${period}`),
         fetch('/api/stats'),
-        fetch(`/api/dashboard?year=${new Date().getFullYear()}`)
+        fetch(`/api/dashboard?year=${new Date().getFullYear()}`),
+        fetch('/api/admin/pix')
       ]);
 
       if (ordersRes.ok) {
@@ -112,10 +116,68 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         const dashboardResult = await dashboardRes.json();
         setDashboardData(dashboardResult.dashboard || null);
       }
+      if (pixRes.ok) {
+        const pixData = await pixRes.json();
+        setPixStatus({
+          pixConfigured: Boolean(pixData?.pixConfigured),
+          pixKeyHash: typeof pixData?.pixKeyHash === 'string' ? pixData.pixKeyHash : null
+        });
+      }
     } catch (e) {
       console.error('Erro ao buscar dados do admin:', e);
     } finally {
       setLoadingOrders(false);
+    }
+  };
+
+  const handleSavePixKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = pixKeyInput.trim();
+    if (!cleaned) {
+      onNotify('Digite uma chave PIX para salvar.', 'error');
+      return;
+    }
+    setSavingPix(true);
+    try {
+      const res = await fetch('/api/admin/pix', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pixKey: cleaned })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onNotify(data.error || 'Não foi possível salvar a chave PIX.', 'error');
+        return;
+      }
+      setPixStatus({
+        pixConfigured: Boolean(data.pixConfigured),
+        pixKeyHash: typeof data.pixKeyHash === 'string' ? data.pixKeyHash : null
+      });
+      setPixKeyInput('');
+      onNotify(data.message || 'Chave PIX salva com criptografia.', 'success');
+    } catch {
+      onNotify('Erro de conexão ao salvar a chave PIX.', 'error');
+    } finally {
+      setSavingPix(false);
+    }
+  };
+
+  const handleClearPixKey = async () => {
+    setSavingPix(true);
+    try {
+      const res = await fetch('/api/admin/pix', { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onNotify(data.error || 'Não foi possível remover a chave PIX.', 'error');
+        return;
+      }
+      setPixStatus({ pixConfigured: false, pixKeyHash: null });
+      setPixKeyInput('');
+      onNotify(data.message || 'Chave PIX removida.', 'success');
+    } catch {
+      onNotify('Erro de conexão ao remover a chave PIX.', 'error');
+    } finally {
+      setSavingPix(false);
     }
   };
 
@@ -559,6 +621,66 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <p className="text-xs text-slate-600">Acompanhe o faturamento mensal e os sabores mais vendidos.</p>
           </div>
 
+          <div className="p-5 rounded-2xl bg-white border border-violet-100 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-emerald-600" />
+                  Chave PIX (Criptografada)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Armazenada com criptografia AES-256-GCM no banco. A chave original nunca é exibida no navegador.
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+                  pixStatus.pixConfigured
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                }`}
+              >
+                {pixStatus.pixConfigured ? 'Configurada' : 'Não configurada'}
+              </span>
+            </div>
+
+            {pixStatus.pixConfigured && pixStatus.pixKeyHash && (
+              <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Hash protegido (SHA-256):{' '}
+                  <code className="font-mono font-semibold text-slate-800">
+                    {pixStatus.pixKeyHash.slice(0, 12)}...{pixStatus.pixKeyHash.slice(-8)}
+                  </code>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearPixKey}
+                  disabled={savingPix}
+                  className="text-xs font-semibold text-rose-600 hover:text-rose-700 disabled:opacity-50"
+                >
+                  Remover chave
+                </button>
+              </div>
+            )}
+
+            <form onSubmit={handleSavePixKey} className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="password"
+                autoComplete="off"
+                value={pixKeyInput}
+                onChange={e => setPixKeyInput(e.target.value)}
+                placeholder={pixStatus.pixConfigured ? 'Digite uma nova chave PIX para substituir' : 'Digite a chave PIX (aleatória, e-mail, telefone ou CPF)'}
+                className="flex-1 rounded-xl border border-violet-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400"
+              />
+              <button
+                type="submit"
+                disabled={savingPix || !pixKeyInput.trim()}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors"
+              >
+                {savingPix ? 'Salvando...' : pixStatus.pixConfigured ? 'Atualizar chave PIX' : 'Salvar chave PIX'}
+              </button>
+            </form>
+          </div>
+
           <div className="p-5 rounded-2xl bg-white border border-violet-100 shadow-sm">
             <div className="flex items-center justify-between mb-5">
               <div>
@@ -907,7 +1029,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      {/* ABA 2: GESTÃO DE PEDIDOS & SOLICITAÇÕES TELEGRAM */}
+      {/* ABA 2: GESTÃO DE PEDIDOS */}
       {activeTab === 'pedidos' && (
         <div className="space-y-4">
           {orders.length === 0 ? (

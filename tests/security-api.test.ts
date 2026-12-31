@@ -9,10 +9,8 @@ process.env.URL_SUPABASE='https://audit-fixture.supabase.co';
 process.env.SERVICE_ROLE_SUPABASE='sb_secret_audit_fixture';
 process.env.ADMIN_SESSION_SECRET='audit-local-test-secret-more-than-32-characters';
 delete process.env.ADMIN_INITIAL_PASSWORD;
-process.env.TELEGRAM_BOT_TOKEN='';process.env.TELEGRAM_CHAT_ID='';
 const nativeFetch=globalThis.fetch;
 const rpcCalls:any[]=[];
-let telemetryFailure=false;
 let replayed=false;
 let orderFailure=0;
 let cartFailure=0;
@@ -22,7 +20,7 @@ const fixtureHash=hashPassword('fixture-password');
 const sessions=new Set<string>();
 const visibility=new Map([[1,true],[2,false],[3,true]]);
 const cake=(id=1)=>({id,name:'Fixture',ingredients:[],category:'comum',price:10,stock_quantity:id===3?0:5,image_url:'',is_active:visibility.get(id)??false});
-const order={id:100,order_code:'FIXTURE',customer_name:'Fixture',customer_phone:'27999990000',delivery_block:'A',delivery_apartment:'1',payment_method:'pix',total_amount:10,status:'pendente',telegram_sent:false,items:[{cake_id:1,cake_name:'Fixture',quantity:1,unit_price:10,subtotal:10}]};
+const order={id:100,order_code:'FIXTURE',customer_name:'Fixture',customer_phone:'27999990000',delivery_block:'A',delivery_apartment:'1',payment_method:'pix',total_amount:10,status:'pendente',items:[{cake_id:1,cake_name:'Fixture',quantity:1,unit_price:10,subtotal:10}]};
 globalThis.fetch=(async(input:any,options:any)=>{
  if(String(input).startsWith('http://127.0.0.1:'))return nativeFetch(input,options);
  if(!String(input).startsWith(process.env.URL_SUPABASE!))throw Error('External request blocked');
@@ -30,6 +28,10 @@ globalThis.fetch=(async(input:any,options:any)=>{
  if(op==='health')return Response.json({ok:true,version:20});
  if(op==='store_get')return Response.json({is_open:storeIsOpen,updated_at:new Date().toISOString()});
  if(op==='store_set'){storeIsOpen=data.is_open;return Response.json({is_open:storeIsOpen,updated_at:new Date().toISOString()});}
+ if(op==='pix_get')return Response.json({pixConfigured:false,pixKeyHash:null});
+ if(op==='pix_encrypted')return Response.json(null);
+ if(op==='pix_set')return Response.json({pixConfigured:true,pixKeyHash:data.hash});
+ if(op==='pix_clear')return Response.json({pixConfigured:false,pixKeyHash:null});
  if(op==='admin_hash')return Response.json(data.username.toLowerCase()==='admin'?fixtureHash:null);
  if(op==='session_create'){if(data.credential_hash!==fixtureHash)return Response.json(false);sessions.add(data.token_hash);return Response.json(true);}
  if(op==='session_valid')return Response.json(sessions.has(data.token_hash));
@@ -53,7 +55,6 @@ globalThis.fetch=(async(input:any,options:any)=>{
  if(op==='cake_delete'||op==='order_delete')return Response.json(true);
  if(op==='order_status')return Response.json({...order,status:data.status});
  if(op==='order_create')return Response.json(orderFailure ? {order:null,success:false,statusCode:orderFailure,error:'fixture-rejection'} : {order,success:true,replayed});
- if(op==='telegram'&&telemetryFailure)return Response.json({message:'fixture failure'},{status:500});
  return Response.json(null);
 }) as typeof fetch;
 const { default:app }=await import('../api/index.js');
@@ -131,13 +132,7 @@ try{
  const missingToken=json(validPayload,false);delete (missingToken.headers as Record<string,string>)['X-Cart-Token'];
  await probe('order cart token required','/orders',400,missingToken);
  await probe('order reservation version required','/orders',400,json({...validPayload,reservation_version:null},false));
- telemetryFailure=true;
- await probe('committed order survives telemetry failure','/orders',201,json({...payload,items:[{cake_id:1,quantity:1}]},false));
- const auditCalls=rpcCalls.filter(call=>call.op==='telegram').length;
- replayed=true;
- await probe('idempotent replay returns existing order','/orders',200,json({...payload,items:[{cake_id:1,quantity:1}]},false));
- assert.equal(rpcCalls.filter(call=>call.op==='telegram').length,auditCalls);
- replayed=false;orderFailure=409;
+  replayed=false;orderFailure=409;
  await probe('reused key conflict preserved','/orders',409,json({...payload,items:[{cake_id:1,quantity:1}]},false));
  orderFailure=429;
  await probe('order rate limit status preserved','/orders',429,json({...payload,items:[{cake_id:1,quantity:1}]},false));
@@ -168,7 +163,7 @@ try{
  let cookieThrows=false;try{readCookie('delicias_admin=%ZZ','delicias_admin');}catch{cookieThrows=true;}
  assert.equal(cookieThrows,false);
  assert.equal(findings.length,0,JSON.stringify(findings));
- assert.ok(passed >= 26);
+ assert.ok(passed >= 23);
 }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));globalThis.fetch=nativeFetch;}
 
 });

@@ -3,7 +3,6 @@ import { validNewAdminPassword, ADMIN_PASSWORD_HELP } from '../shared/admin-pass
 import { createHmac, randomBytes } from 'crypto';
 import { positiveId, finiteNumber, validOrderItems, validIdempotencyKey, validReservationToken, MAX_PRICE, MAX_STOCK } from './_validation.js';
 import { databaseReadiness } from './_database-ready.js';
-import { whatsappGreeting } from './_greeting.js';
 import express, { Router, Request, Response, NextFunction } from 'express';
 import {
   getStoreStatus,
@@ -27,7 +26,11 @@ import {
   initDatabase,
   isPostgresActive,
   adminPasswordChangeRequired,
-  updateTelegramDelivery,
+  getPixSettings,
+  getEncryptedPixKey,
+  savePixKey,
+  clearPixKey,
+  logMensageriaResult,
   createAdminSession,
   isAdminSessionValid,
   revokeAdminSession,
@@ -39,6 +42,9 @@ import {
 import { OrderStatus } from './_types.js';
 import { parseImageDataUrl } from './_image.js';
 import { createSessionToken, readCookie, verifySessionToken, sessionTokenHash } from './_auth.js';
+import { encryptPixKey, decryptPixKey } from './_crypto.js';
+import { buildOrderPixPayload } from './_pix.js';
+import { notifyOrderCreated, type MensageriaResult } from './_mensageria.js';
 
 export const apiRouter = Router();
 
@@ -52,10 +58,6 @@ function sessionSecret(): string {
     throw new Error('ADMIN_SESSION_SECRET deve ter pelo menos 32 caracteres em produção.');
   }
   return developmentSessionSecret;
-}
-
-function escapeTelegramHtml(input: string): string {
-  return input.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function sessionCookieName(): string {
@@ -131,28 +133,6 @@ async function requireAdmin(req: Request, res: Response, next: NextFunction): Pr
 
 async function requireAdminPasswordChange(req: Request, res: Response, next: NextFunction): Promise<void> {
   return requireAdminAccess(req, res, next, true);
-}
-
-async function sendTelegramNotification(
-  message: string
-): Promise<{ sent: boolean; error?: string }> {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
-  if (!token || !chatId) return { sent: false, error: 'Bot Telegram não configurado.' };
-
-  try {
-    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text: message }),
-      signal: AbortSignal.timeout(3000)
-    });
-    const body = await response.json() as { ok?: boolean; description?: string };
-    if (!response.ok || !body.ok) throw new Error(body.description || `HTTP ${response.status}`);
-    return { sent: true };
-  } catch (error) {
-    return { sent: false, error: error instanceof Error ? error.message : 'Falha desconhecida no Telegram.' };
-  }
 }
 
 // Função auxiliar para sanitizar strings e prevenir XSS/injeção
@@ -299,6 +279,48 @@ apiRouter.put('/store/status', requireAdmin, async (req: Request, res: Response)
   }
   try { res.json({ store: await setStoreStatus(req.body.is_open) }); }
   catch { res.status(503).json({ error: 'Não foi possível alterar o status da loja.' }); }
+});
+
+apiRouter.get('/pix/status', async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    res.json(await getPixSettings());
+  } catch {
+    res.status(503).json({ error: 'Não foi possível consultar o status do PIX.' });
+  }
+});
+
+apiRouter.get('/admin/pix', requireAdmin, async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    res.json(await getPixSettings());
+  } catch {
+    res.status(503).json({ error: 'Não foi possível consultar a configuração do PIX.' });
+  }
+});
+
+apiRouter.put('/admin/pix', requireAdmin, async (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const rawPixKey = typeof req.body?.pixKey === 'string' ? req.body.pixKey : '';
+  try {
+    const { encrypted, hash } = encryptPixKey(rawPixKey);
+    const status = await savePixKey(encrypted, hash);
+    res.json({ ...status, message: 'Chave PIX salva com criptografia.' });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Não foi possível salvar a chave PIX.';
+    const statusCode = /inválid|caracteres/i.test(message) ? 400 : 503;
+    res.status(statusCode).json({ error: message });
+  }
+});
+
+apiRouter.delete('/admin/pix', requireAdmin, async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const status = await clearPixKey();
+    res.json({ ...status, message: 'Chave PIX removida.' });
+  } catch {
+    res.status(503).json({ error: 'Não foi possível remover a chave PIX.' });
+  }
 });
 
 // Reservas temporárias pertencem ao segredo da sacola, nunca ao IP ou a um ID público.
@@ -622,10 +644,10 @@ apiRouter.delete('/cakes/:id', requireAdmin, async (req: Request, res: Response)
 });
 
 // ==============================================================================
-// ROTAS DE PEDIDOS (ORDERS) COM INTEGRAÇÃO TELEGRAM
+// ROTAS DE PEDIDOS (ORDERS)
 // ==============================================================================
 
-// Criar pedido (Cliente) -> Dedução de estoque e notificação interna pelo Telegram
+// Criar pedido (Cliente) -> Dedução de estoque e geração do PIX no backend
 apiRouter.post('/orders', async (req: Request, res: Response) => {
   try {
     const { customer_name, customer_phone, delivery_block, delivery_apartment, notes, payment_method, items } = req.body;
@@ -693,42 +715,43 @@ apiRouter.post('/orders', async (req: Request, res: Response) => {
     }
 
     const order = result.order;
+    if (order.payment_method === 'pix') {
+      try {
+        const encryptedPixKey = await getEncryptedPixKey();
+        if (encryptedPixKey) {
+          const pixKey = decryptPixKey(encryptedPixKey);
+          const pix = buildOrderPixPayload(pixKey, order.id, order.total_amount);
+          order.pix_payload = pix.pix_payload;
+          order.pix_txid = pix.pix_txid;
+        } else {
+          order.pix_payload = null;
+          order.pix_txid = null;
+        }
+      } catch {
+        order.pix_payload = null;
+        order.pix_txid = null;
+      }
+    }
+
     if (result.replayed) {
-      res.status(200).json({ order, telegramSent: order.telegram_sent, message: 'Reserva já confirmada.' });
+      res.status(200).json({ order, message: 'Reserva já confirmada.' });
       return;
     }
-    const whatsappMessage = whatsappGreeting();
-    const whatsappLink = `https://wa.me/55${order.customer_phone}?text=${encodeURIComponent(whatsappMessage)}`;
-    const itemsListText = order.items
-      .map(it => `\u2022 ${it.quantity}x ${escapeTelegramHtml(it.cake_name)} (R$ ${it.subtotal.toFixed(2).replace('.', ',')})`)
-      .join('\n');
-
-    const formattedTelegramMessage =
-      `\u{1F370} NOVA RESERVA — DEL\u00CDCIAS DA J\u00DA\n\n` +
-      `\u{1F4E6} C\u00F3digo: ${escapeTelegramHtml(order.order_code)}\n` +
-      `\u{1F464} Cliente: ${escapeTelegramHtml(order.customer_name)}\n` +
-      `\u{1F4B3} Pagamento: ${order.payment_method === 'pix' ? 'PIX — conferir comprovante na entrega' : 'CRÉDITO/DÉBITO — aproximação na entrega'}\n` +
-      `\u{1F4F1} WhatsApp: ${whatsappLink}\n` +
-      `\u{1F69A} Entrega: Bloco ${escapeTelegramHtml(order.delivery_block)} \u2022 APT ${escapeTelegramHtml(order.delivery_apartment)}\n\n` +
-      `\u{1F4CB} Itens:\n${itemsListText}\n\n` +
-      `\u{1F4B0} Total: R$ ${order.total_amount.toFixed(2).replace('.', ',')}\n` +
-      (order.notes ? `\u{1F4DD} Observa\u00E7\u00F5es: ${escapeTelegramHtml(order.notes)}\n` : '') +
-      `\n${whatsappMessage}`;
-
-    const telegram = await sendTelegramNotification(formattedTelegramMessage);
-    try {
-      await updateTelegramDelivery(order.id, telegram.sent, telegram.error);
-    } catch {
-      // The order has committed. A notification failure must not invite a second purchase.
-      console.error('Falha ao registrar entrega da notificação; reserva preservada.');
-    }
-    order.telegram_sent = telegram.sent;
 
     res.status(201).json({
       order,
-      telegramSent: telegram.sent,
       message: 'Reserva confirmada! Em breve o vendedor entrará em contato pelo WhatsApp para informar o prazo de entrega.'
     });
+    void notifyOrderCreated(order)
+      .then(async (result: MensageriaResult) => {
+        if (result.skipped) return;
+        if (result.sent) console.log(`[Mensageria] Pedido #${order.order_code} enfileirado.`);
+        else console.error(`[Mensageria] Pedido #${order.order_code} não notificado: ${result.error || result.status || 'falha'}`);
+        await logMensageriaResult(order.id, result.sent, result.error || (result.status ? `HTTP ${result.status}` : ''));
+      })
+      .catch(() => {
+        console.error('[Mensageria] Falha ao registrar o resultado da notificação; pedido preservado.');
+      });
   } catch (err) {
     console.error('Erro ao criar pedido:', err);
     res.status(500).json({ error: 'Erro interno ao registrar pedido.' });

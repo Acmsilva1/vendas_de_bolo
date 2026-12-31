@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { ReservationResult as SharedReservationResult } from '../shared/reservations.js';
 import type { StoreStatus } from '../shared/store.js';
-import { AppStats, Cake, Order, OrderItem } from './_types.js';
+import { AppStats, Cake, Order, OrderItem, PixSettingsStatus } from './_types.js';
 import { getSupabaseConfig, supabaseRpc, type SupabaseConfig } from './_supabase.js';
 import { validOrderItems, validIdempotencyKey } from './_validation.js';
 
@@ -41,7 +41,6 @@ const orderColumns = `
   forma_pagamento AS payment_method,
   valor_total AS total_amount,
   status,
-  telegram_enviado AS telegram_sent,
   criado_em AS created_at,
   atualizado_em AS updated_at
 `;
@@ -92,8 +91,8 @@ export async function initDatabase(): Promise<{ isPostgres: boolean; message: st
     const config = getSupabaseConfig();
     if (config) {
       const health = await supabaseRpc<{ ok: boolean; version?: number }>(config, 'health');
-      if (!health?.ok || health.version !== 21) {
-        throw new Error('Supabase HTTPS: execute as migrations até 022_combinacoes_bolos_cobertura.sql antes de usar este backend.');
+      if (!health?.ok || (health.version ?? 0) < 20) {
+        throw new Error('Backend remoto indisponível ou com versão incompatível.');
       }
       if (process.env.ADMIN_INITIAL_PASSWORD) {
         await supabaseRpc(config, 'ensure_admin', {
@@ -142,13 +141,8 @@ export async function initDatabase(): Promise<{ isPostgres: boolean; message: st
 
     await pgPool.query('SELECT 1');
     usePostgres = true;
-    await runSchema(pgPool, schema);
-    // The local database uses the same transactional functions as HTTPS, in its own schema.
-    for (const name of ['012_supabase_https.sql', '013_pedidos_seguros.sql', '014_reservas_temporarias.sql', '015_status_loja.sql', '016_historico_reservas.sql', '017_sessoes_admin.sql', '018_troca_senha_admin.sql', '019_reparar_cadeia_sessoes.sql', '020_troca_senha_primeiro_acesso.sql', '021_exclusao_permanente_sabores.sql', '022_combinacoes_bolos_cobertura.sql']) {
+    for (const name of ['001_schema_vps.sql', '002_backend_functions_vps.sql']) {
       const sql = (await readFile(resolve(process.cwd(), 'migrations', name), 'utf8'))
-        .replaceAll('ALTER FUNCTION public.vendas_backend(text, jsonb) SET SCHEMA vendas_de_bolo;', '')
-        .replaceAll('vendas_de_bolo.vendas_backend(text, jsonb) RENAME', 'vendas_de_bolo.local_backend(text, jsonb) RENAME')
-        .replaceAll('public.vendas_backend', `${schema}.local_backend`)
         .replaceAll('vendas_de_bolo', schema);
       await pgPool.query(sql);
     }
@@ -161,118 +155,6 @@ export async function initDatabase(): Promise<{ isPostgres: boolean; message: st
     const message = error instanceof Error ? error.message : String(error);
     return { isPostgres: false, message: `PostgreSQL indisponível: ${message}` };
   }
-}
-
-async function runSchema(pool: Pool, schema: string): Promise<void> {
-  await pool.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS usuarios (
-      id SERIAL PRIMARY KEY,
-      nome_usuario VARCHAR(60) UNIQUE NOT NULL,
-      senha_hash TEXT NOT NULL,
-      ativo BOOLEAN NOT NULL DEFAULT TRUE,
-      troca_senha_obrigatoria BOOLEAN NOT NULL DEFAULT FALSE,
-      criado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      atualizado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-    ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS troca_senha_obrigatoria BOOLEAN NOT NULL DEFAULT FALSE;
-    CREATE TABLE IF NOT EXISTS bolos (
-      id SERIAL PRIMARY KEY,
-      nome VARCHAR(150) NOT NULL,
-      ingredientes TEXT[] NOT NULL DEFAULT '{}',
-      categoria VARCHAR(50) NOT NULL DEFAULT 'comum'
-        CHECK (categoria IN ('comum', 'com_cobertura', 'sobremesas')),
-      preco NUMERIC(10, 2) NOT NULL CHECK (preco >= 0),
-      quantidade_disponivel INTEGER NOT NULL DEFAULT 0 CHECK (quantidade_disponivel >= 0),
-      imagem_url TEXT NOT NULL DEFAULT '',
-      imagem_dados BYTEA,
-      imagem_tipo VARCHAR(30),
-      ativo BOOLEAN NOT NULL DEFAULT TRUE,
-      criado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      atualizado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-    ALTER TABLE bolos ADD COLUMN IF NOT EXISTS ingredientes TEXT[] NOT NULL DEFAULT '{}';
-    ALTER TABLE bolos DROP CONSTRAINT IF EXISTS bolos_categoria_check;
-    ALTER TABLE bolos ADD CONSTRAINT bolos_categoria_check
-      CHECK (categoria IN ('comum', 'com_cobertura', 'sobremesas', 'coberturas', 'bolos_cobertura'));
-    ALTER TABLE bolos ADD COLUMN IF NOT EXISTS bolo_base_id INTEGER REFERENCES bolos(id) ON DELETE CASCADE;
-    ALTER TABLE bolos ADD COLUMN IF NOT EXISTS cobertura_id INTEGER REFERENCES bolos(id) ON DELETE CASCADE;
-    ALTER TABLE bolos DROP CONSTRAINT IF EXISTS bolos_combinacao_refs_check;
-    ALTER TABLE bolos ADD CONSTRAINT bolos_combinacao_refs_check CHECK (
-      (categoria = 'bolos_cobertura' AND bolo_base_id IS NOT NULL AND cobertura_id IS NOT NULL)
-      OR (categoria <> 'bolos_cobertura' AND bolo_base_id IS NULL AND cobertura_id IS NULL)
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_bolos_combinacao_unica ON bolos(bolo_base_id, cobertura_id)
-      WHERE categoria = 'bolos_cobertura';
-    CREATE TABLE IF NOT EXISTS pedidos (
-      id SERIAL PRIMARY KEY,
-      codigo VARCHAR(24) UNIQUE NOT NULL,
-      nome_cliente VARCHAR(120) NOT NULL,
-      whatsapp_cliente VARCHAR(30) NOT NULL,
-      bloco VARCHAR(30) NOT NULL,
-      apartamento VARCHAR(30) NOT NULL,
-      observacoes TEXT,
-      valor_total NUMERIC(10, 2) NOT NULL CHECK (valor_total >= 0),
-      status VARCHAR(30) NOT NULL DEFAULT 'pendente',
-      telegram_enviado BOOLEAN NOT NULL DEFAULT FALSE,
-      telegram_erro TEXT,
-      forma_pagamento VARCHAR(20) NOT NULL DEFAULT 'credito'
-        CHECK (forma_pagamento IN ('pix', 'credito')),
-      criado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      atualizado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-    ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS forma_pagamento VARCHAR(20) NOT NULL DEFAULT 'credito';
-    ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS idempotencia_chave VARCHAR(128);
-    ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS idempotencia_hash VARCHAR(64);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_pedidos_idempotencia ON pedidos(idempotencia_chave) WHERE idempotencia_chave IS NOT NULL;
-    DO $$
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'pedidos_forma_pagamento_check'
-      ) THEN
-        ALTER TABLE pedidos ADD CONSTRAINT pedidos_forma_pagamento_check
-          CHECK (forma_pagamento IN ('pix', 'credito'));
-      END IF;
-    END $$;
-    CREATE TABLE IF NOT EXISTS itens_pedido (
-      id SERIAL PRIMARY KEY,
-      pedido_id INTEGER NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
-      bolo_id INTEGER REFERENCES bolos(id) ON DELETE SET NULL,
-      nome_bolo VARCHAR(150) NOT NULL,
-      quantidade INTEGER NOT NULL CHECK (quantidade > 0),
-      preco_unitario NUMERIC(10, 2) NOT NULL CHECK (preco_unitario >= 0),
-      subtotal NUMERIC(10, 2) NOT NULL CHECK (subtotal >= 0)
-    );
-    ALTER TABLE itens_pedido ALTER COLUMN bolo_id DROP NOT NULL;
-    ALTER TABLE itens_pedido DROP CONSTRAINT IF EXISTS itens_pedido_bolo_id_fkey;
-    ALTER TABLE itens_pedido ADD CONSTRAINT itens_pedido_bolo_id_fkey
-      FOREIGN KEY (bolo_id) REFERENCES bolos(id) ON DELETE SET NULL;
-    CREATE TABLE IF NOT EXISTS logs (
-      id BIGSERIAL PRIMARY KEY,
-      pedido_id INTEGER REFERENCES pedidos(id) ON DELETE SET NULL,
-      bolo_id INTEGER REFERENCES bolos(id) ON DELETE SET NULL,
-      tipo VARCHAR(40) NOT NULL,
-      descricao TEXT NOT NULL,
-      quantidade_anterior INTEGER,
-      quantidade_nova INTEGER,
-      criado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-    CREATE TABLE IF NOT EXISTS tentativas_login (
-      chave VARCHAR(64) PRIMARY KEY,
-      tentativas INTEGER NOT NULL DEFAULT 0,
-      bloqueado_ate TIMESTAMP WITH TIME ZONE,
-      atualizado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-    CREATE INDEX IF NOT EXISTS idx_bolos_ativos ON bolos(ativo);
-    CREATE INDEX IF NOT EXISTS idx_bolos_quantidade ON bolos(quantidade_disponivel);
-    CREATE INDEX IF NOT EXISTS idx_pedidos_criado_em ON pedidos(criado_em DESC);
-    CREATE INDEX IF NOT EXISTS idx_pedidos_status ON pedidos(status);
-    CREATE INDEX IF NOT EXISTS idx_itens_pedido_pedido ON itens_pedido(pedido_id);
-    CREATE INDEX IF NOT EXISTS idx_logs_criado_em ON logs(criado_em DESC);
-    CREATE INDEX IF NOT EXISTS idx_logs_pedido ON logs(pedido_id);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_admin_unico ON usuarios ((TRUE));
-  `);
 }
 
 async function ensureInitialAdmin(pool: Pool): Promise<void> {
@@ -531,16 +413,75 @@ export async function createOrder(data: {
   return reservationRpc('order_create', { ...payload, token_hash: reservationHash(reservation_token), expected_version: reservation_version, request_hash: fingerprint });
 }
 
-export async function updateTelegramDelivery(orderId: number, sent: boolean, errorMessage = ''): Promise<void> {
-  if (supabaseConfig) { await supabaseRpc(supabaseConfig, 'telegram', { orderId, sent, errorMessage }); return; }
-  const pool = requirePool();
-  await pool.query(
-    `UPDATE pedidos SET telegram_enviado = $1, telegram_erro = $2, atualizado_em = CURRENT_TIMESTAMP WHERE id = $3`,
-    [sent, errorMessage || null, orderId]
+export async function getPixSettings(): Promise<PixSettingsStatus> {
+  if (supabaseConfig) {
+    const result = await supabaseRpc<PixSettingsStatus>(supabaseConfig, 'pix_get');
+    return {
+      pixConfigured: Boolean(result?.pixConfigured),
+      pixKeyHash: typeof result?.pixKeyHash === 'string' && result.pixKeyHash ? result.pixKeyHash : null
+    };
+  }
+  const result = await requirePool().query(
+    'SELECT pix_chave_criptografada, pix_chave_hash FROM configuracao_loja WHERE id = TRUE LIMIT 1'
   );
-  await pool.query(
-    `INSERT INTO logs (pedido_id, tipo, descricao) VALUES ($1, $2, $3)`,
-    [orderId, sent ? 'telegram_enviado' : 'telegram_falhou', sent ? 'Notificação enviada ao Telegram.' : `Falha no Telegram: ${errorMessage.slice(0, 300)}`]
+  const row = result.rows[0];
+  const configured = Boolean(row?.pix_chave_criptografada && row?.pix_chave_hash);
+  return {
+    pixConfigured: configured,
+    pixKeyHash: configured ? String(row.pix_chave_hash) : null
+  };
+}
+
+export async function getEncryptedPixKey(): Promise<string | null> {
+  if (supabaseConfig) {
+    const encrypted = await supabaseRpc<string | null>(supabaseConfig, 'pix_encrypted');
+    return typeof encrypted === 'string' && encrypted.trim() ? encrypted : null;
+  }
+  const result = await requirePool().query(
+    'SELECT pix_chave_criptografada FROM configuracao_loja WHERE id = TRUE LIMIT 1'
+  );
+  const value = result.rows[0]?.pix_chave_criptografada;
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+
+export async function savePixKey(encrypted: string, hash: string): Promise<PixSettingsStatus> {
+  if (supabaseConfig) {
+    return supabaseRpc<PixSettingsStatus>(supabaseConfig, 'pix_set', { encrypted, hash });
+  }
+  await requirePool().query(
+    `INSERT INTO configuracao_loja (id, aberta, pix_chave_criptografada, pix_chave_hash, atualizado_em)
+     VALUES (TRUE, TRUE, $1, $2, CURRENT_TIMESTAMP)
+     ON CONFLICT (id) DO UPDATE SET
+       pix_chave_criptografada = EXCLUDED.pix_chave_criptografada,
+       pix_chave_hash = EXCLUDED.pix_chave_hash,
+       atualizado_em = CURRENT_TIMESTAMP`,
+    [encrypted, hash]
+  );
+  return { pixConfigured: true, pixKeyHash: hash };
+}
+
+export async function clearPixKey(): Promise<PixSettingsStatus> {
+  if (supabaseConfig) {
+    return supabaseRpc<PixSettingsStatus>(supabaseConfig, 'pix_clear');
+  }
+  await requirePool().query(
+    `UPDATE configuracao_loja
+     SET pix_chave_criptografada = NULL, pix_chave_hash = NULL, atualizado_em = CURRENT_TIMESTAMP
+     WHERE id = TRUE`
+  );
+  return { pixConfigured: false, pixKeyHash: null };
+}
+
+export async function logMensageriaResult(orderId: number, sent: boolean, detail = ''): Promise<void> {
+  if (supabaseConfig || !isPostgresActive()) return;
+  await requirePool().query(
+    `INSERT INTO logs (pedido_id, tipo, descricao)
+     VALUES ($1, $2, $3)`,
+    [
+      orderId,
+      sent ? 'mensageria_enviada' : 'mensageria_falhou',
+      sent ? 'Notificação do pedido enfileirada na Mensageria.' : `Falha na Mensageria: ${detail.slice(0, 300)}`
+    ]
   );
 }
 

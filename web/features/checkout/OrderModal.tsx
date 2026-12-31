@@ -21,44 +21,6 @@ interface OrderModalProps {
   onRefreshReservation?: () => Promise<void>;
 }
 
-const PIX_KEY = '11738647765';
-
-function crc16Ccitt(value: string): string {
-  let crc = 0xffff;
-  for (const byte of new TextEncoder().encode(value)) {
-    crc ^= byte << 8;
-    for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
-    }
-  }
-  return crc.toString(16).toUpperCase().padStart(4, '0');
-}
-
-function pixField(id: string, value: string): string {
-  return `${id}${value.length.toString().padStart(2, '0')}${value}`;
-}
-
-function createPixTransactionId(orderId: number): string {
-  const stableId = Number.isSafeInteger(orderId) && orderId > 0 ? orderId : 1;
-  return `DJ${stableId.toString(36).toUpperCase()}`.slice(0, 25);
-}
-
-function createPixCopyPaste(total: number, transactionId: string): string {
-  const merchantAccount = pixField('00', 'BR.GOV.BCB.PIX') + pixField('01', PIX_KEY);
-  const payload = [
-    pixField('00', '01'),
-    pixField('26', merchantAccount),
-    pixField('52', '0000'),
-    pixField('53', '986'),
-    pixField('54', total.toFixed(2)),
-    pixField('58', 'BR'),
-    pixField('59', 'DELICIAS DA JU'),
-    pixField('60', 'VITORIA'),
-    pixField('62', pixField('05', transactionId))
-  ].join('');
-  return `${payload}6304${crc16Ccitt(`${payload}6304`)}`;
-}
-
 export const OrderModal: React.FC<OrderModalProps> = ({
   isOpen,
   onClose,
@@ -241,8 +203,8 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     }
   };
 
-  const pixTransactionId = submittedOrder ? createPixTransactionId(submittedOrder.id) : '';
-  const pixCopyPaste = submittedOrder ? createPixCopyPaste(submittedOrder.total_amount, pixTransactionId) : '';
+  const pixTransactionId = submittedOrder?.pix_txid || '';
+  const pixCopyPaste = submittedOrder?.pix_payload || '';
 
   const handleCopyPix = async () => {
     if (!pixCopyPaste) return;
@@ -337,25 +299,34 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 <p className="font-semibold text-pink-800">Já recebemos os dados da sua reserva.</p>
                 <p>Em breve, o vendedor entrará em contato pelo seu WhatsApp para informar o prazo e combinar a entrega em sua residência.</p>
                 {submittedOrder.payment_method === 'pix' ? (
-                  <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                    <p className="font-semibold text-emerald-800">Pagamento via PIX</p>
-                    <p className="mt-1 text-xs text-emerald-700">Copie o código abaixo para pagar R$ {submittedOrder.total_amount.toFixed(2).replace('.', ',')}.</p>
-                    <p className="mt-1 text-[11px] text-emerald-800">Identificador desta venda: <span className="font-mono font-semibold">{pixTransactionId}</span></p>
-                    <textarea
-                      readOnly
-                      value={pixCopyPaste}
-                      rows={4}
-                      className="mt-2 w-full resize-none rounded-lg border border-emerald-200 bg-white p-2 text-[10px] text-slate-700"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleCopyPix}
-                      className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                      {pixCopied ? 'Código copiado!' : 'Copiar código PIX'}
-                    </button>
-                  </div>
+                  pixCopyPaste ? (
+                    <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                      <p className="font-semibold text-emerald-800">Pagamento via PIX</p>
+                      <p className="mt-1 text-xs text-emerald-700">Copie o código abaixo para pagar R$ {submittedOrder.total_amount.toFixed(2).replace('.', ',')}.</p>
+                      {pixTransactionId && (
+                        <p className="mt-1 text-[11px] text-emerald-800">Identificador desta venda: <span className="font-mono font-semibold">{pixTransactionId}</span></p>
+                      )}
+                      <textarea
+                        readOnly
+                        value={pixCopyPaste}
+                        rows={4}
+                        className="mt-2 w-full resize-none rounded-lg border border-emerald-200 bg-white p-2 text-[10px] text-slate-700"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCopyPix}
+                        className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        {pixCopied ? 'Código PIX copiado!' : 'Copiar código PIX'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                      <p className="font-semibold">Pagamento via PIX</p>
+                      <p className="mt-1">Chave PIX ainda não configurada pela loja. O vendedor enviará os dados de pagamento pelo WhatsApp.</p>
+                    </div>
+                  )
                 ) : (
                   <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-800">
                     <p className="font-semibold">Pagamento no crédito/débito</p>

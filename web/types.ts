@@ -51,7 +51,8 @@ export interface Order {
   payment_method: 'pix' | 'credito';
   total_amount: number;
   status: OrderStatus;
-  telegram_sent: boolean;
+  pix_payload?: string | null;
+  pix_txid?: string | null;
   created_at: string;
   updated_at: string;
   items: OrderItem[];
@@ -72,4 +73,9 @@ export interface CartItem {
   status?: 'active' | 'expired';
   cake: Cake;
   quantity: number;
+}
+
+export interface PixSettingsStatus {
+  pixConfigured: boolean;
+  pixKeyHash: string | null;
 }

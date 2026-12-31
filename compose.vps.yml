@@ -13,13 +13,6 @@ services:
       - ./runtime.env
     ports:
       - "127.0.0.1:5220:5188"
-    volumes:
-      - type: bind
-        source: ./token_telegram_vendas.env
-        target: /app/token_telegram_vendas.env
-        read_only: true
-        bind:
-          create_host_path: false
     networks:
       - dados
     read_only: true

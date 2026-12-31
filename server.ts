@@ -8,7 +8,6 @@ import { demoRouter } from './api/_demo.js';
 dotenv.config();
 dotenv.config({ path: '.env.local', override: true });
 dotenv.config({ path: 'local_db.env', override: false });
-dotenv.config({ path: 'token_telegram_vendas.env', override: false });
 
 async function startServer() {
   const app = express();
