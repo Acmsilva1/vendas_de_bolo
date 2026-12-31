@@ -55,26 +55,45 @@ function requireAdmin(req: Request, res: Response, next: NextFunction): void { i
 function store() { return { is_open: isOpen, updated_at: now }; }
 function stats() { return { totalCakes: cakes.length, activeCakes: cakes.filter(c => c.is_active).length, totalUnitsInStock: cakes.reduce((sum, c) => sum + c.stock_quantity, 0), lowStockCount: cakes.filter(c => c.stock_quantity <= 3).length, pendingOrdersCount: orders.filter(o => o.status === 'pendente').length, totalOrdersCount: orders.length, estimatedRevenue: orders.filter(o => o.status !== 'cancelado').reduce((sum, o) => sum + o.total_amount, 0) }; }
 function periodOrders(period: string) { if (period === 'today') return orders.filter(o => new Date(o.created_at).toDateString() === new Date().toDateString()); if (/^month-\d+$/.test(period)) { const month = Number(period.slice(6)) - 1; return orders.filter(o => new Date(o.created_at).getMonth() === month && new Date(o.created_at).getFullYear() === new Date().getFullYear()); } return orders; }
+function combinationParts(combo: Cake) {
+  return {
+    base: cakes.find(item => item.id === combo.base_cake_id),
+    coverage: cakes.find(item => item.id === combo.coverage_id)
+  };
+}
+function derivedPrice(cake: Cake): number {
+  if (cake.category !== 'bolos_cobertura') return cake.price;
+  const { base, coverage } = combinationParts(cake);
+  return (base?.price || 0) + (coverage?.price || 0);
+}
+function derivedActive(cake: Cake): boolean {
+  if (cake.category !== 'bolos_cobertura') return cake.is_active;
+  const { base, coverage } = combinationParts(cake);
+  return Boolean(base?.is_active && coverage?.is_active);
+}
+function presentCake(cake: Cake): Cake {
+  if (cake.category !== 'bolos_cobertura') return cake;
+  return { ...cake, price: derivedPrice(cake), stock_quantity: combinationStock(cake), is_active: derivedActive(cake) };
+}
 function combinationStock(combo: Cake): number {
   if (combo.category !== 'bolos_cobertura') return combo.stock_quantity;
-  if (!combo.is_active || !combo.base_cake_id || !combo.coverage_id) return 0;
-  const base = cakes.find(item => item.id === combo.base_cake_id);
-  const coverage = cakes.find(item => item.id === combo.coverage_id);
+  if (!combo.base_cake_id || !combo.coverage_id) return 0;
+  const { base, coverage } = combinationParts(combo);
   if (!base?.is_active || !coverage?.is_active) return 0;
-  return Math.max(0, Math.min(combo.stock_quantity, base.stock_quantity, coverage.stock_quantity));
+  return Math.max(0, Math.min(base.stock_quantity, coverage.stock_quantity));
 }
 function publicCakeList(): Cake[] {
-  return cakes.filter(cake => cake.is_active && cake.category !== 'coberturas' && cake.category !== 'bolos_cobertura')
+  return cakes.filter(cake => derivedActive(cake) && cake.category !== 'coberturas' && cake.category !== 'bolos_cobertura')
     .map(cake => cake.category === 'comum' ? {
       ...cake,
-      coverage_options: cakes.filter(combo => combo.category === 'bolos_cobertura' && combo.is_active && combo.base_cake_id === cake.id && combinationStock(combo) > 0)
+      coverage_options: cakes.filter(combo => combo.category === 'bolos_cobertura' && derivedActive(combo) && combo.base_cake_id === cake.id && combinationStock(combo) > 0)
         .map(combo => {
           const coverage = cakes.find(item => item.id === combo.coverage_id);
-          return { id: combo.id, name: combo.name, image_url: combo.image_url, price: combo.price, stock_quantity: combinationStock(combo), ingredients: combo.ingredients, base_cake_id: cake.id, coverage_id: combo.coverage_id || 0, coverage_name: coverage?.name || '' };
+          return { id: combo.id, name: combo.name, image_url: combo.image_url, price: derivedPrice(combo), stock_quantity: combinationStock(combo), ingredients: combo.ingredients, base_cake_id: cake.id, coverage_id: combo.coverage_id || 0, coverage_name: coverage?.name || '' };
         })
     } : cake);
 }
-function reservationCart(value: { items: { cake_id: number; quantity: number }[]; version: number; expires_at: string }) { return { version: value.version, server_time: new Date().toISOString(), items: value.items.flatMap(item => { const cake = cakes.find(candidate => candidate.id === item.cake_id); if (!cake || cake.category === 'coberturas') return []; const stock = combinationStock(cake); const selectedCoverage = cake.category === 'bolos_cobertura' ? cakes.find(candidate => candidate.id === cake.coverage_id) : undefined; const unavailable = stock <= 0; return [{ cake: { ...cake, stock_quantity: stock, ...(selectedCoverage ? { selected_coverage: { id: selectedCoverage.id, name: selectedCoverage.name, image_url: selectedCoverage.image_url, price: selectedCoverage.price, stock_quantity: selectedCoverage.stock_quantity, ingredients: selectedCoverage.ingredients, base_cake_id: cake.base_cake_id || 0, coverage_id: selectedCoverage.id, coverage_name: selectedCoverage.name } } : {}) }, quantity: item.quantity, expires_at: unavailable ? new Date(Date.now() - 1000).toISOString() : value.expires_at, status: unavailable ? 'expired' as const : 'active' as const }]; }) }; }
+function reservationCart(value: { items: { cake_id: number; quantity: number }[]; version: number; expires_at: string }) { return { version: value.version, server_time: new Date().toISOString(), items: value.items.flatMap(item => { const cake = cakes.find(candidate => candidate.id === item.cake_id); if (!cake || cake.category === 'coberturas') return []; const stock = combinationStock(cake); const selectedCoverage = cake.category === 'bolos_cobertura' ? cakes.find(candidate => candidate.id === cake.coverage_id) : undefined; const unavailable = stock <= 0 || !derivedActive(cake); return [{ cake: { ...presentCake(cake), stock_quantity: stock, ...(selectedCoverage ? { selected_coverage: { id: selectedCoverage.id, name: selectedCoverage.name, image_url: selectedCoverage.image_url, price: selectedCoverage.price, stock_quantity: selectedCoverage.stock_quantity, ingredients: selectedCoverage.ingredients, base_cake_id: cake.base_cake_id || 0, coverage_id: selectedCoverage.id, coverage_name: selectedCoverage.name } } : {}) }, quantity: item.quantity, expires_at: unavailable ? new Date(Date.now() - 1000).toISOString() : value.expires_at, status: unavailable ? 'expired' as const : 'active' as const }]; }) }; }
 
 demoRouter.get('/health', (_req, res) => res.json({ status: 'ok', database: 'Modo demo local (memória)', timestamp: new Date().toISOString() }));
 demoRouter.get('/auth/session', (req, res) => res.json({ authenticated: isAdmin(req), mustChangePassword: false }));
@@ -83,7 +102,7 @@ demoRouter.post('/auth/logout', requireAdmin, (req, res) => { const token = (req
 demoRouter.get('/cakes', (req, res) => {
   const admin = isAdmin(req);
   const list = admin && req.query.all === 'true'
-    ? cakes.filter(cake => cake.is_active || admin).map(cake => cake.category === 'bolos_cobertura' ? { ...cake, stock_quantity: combinationStock(cake) } : cake)
+    ? cakes.map(presentCake)
     : publicCakeList();
   res.json({ cakes: list, store: store(), isPostgres: false });
 });
@@ -141,13 +160,13 @@ demoRouter.post('/cakes', requireAdmin, (req, res) => {
   const cake: Cake = {
     id: nextCakeId++, name: String(body.name || 'Novo item'),
     ingredients: category === 'bolos_cobertura' ? [...new Set([...(baseCake?.ingredients || []), ...(coverage?.ingredients || [])])] : Array.isArray(body.ingredients) ? body.ingredients : [],
-    category, price: Number(body.price) || 0, stock_quantity: Number(body.stock_quantity) || 1,
-    image_url: String(body.image_data_url || body.image_url || ''), is_active: body.is_active !== false,
+    category, price: category === 'bolos_cobertura' ? 0 : Number(body.price) || 0, stock_quantity: category === 'bolos_cobertura' ? 0 : Number(body.stock_quantity) || 1,
+    image_url: String(body.image_data_url || body.image_url || ''), is_active: category === 'bolos_cobertura' ? true : body.is_active !== false,
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
     ...(category === 'bolos_cobertura' ? { base_cake_id: baseCakeId, coverage_id: coverageId } : {})
   };
   cakes.push(cake);
-  res.status(201).json({ cake });
+  res.status(201).json({ cake: presentCake(cake) });
 });
 demoRouter.put('/cakes/:id', requireAdmin, (req, res) => {
   const cake = cakes.find(c => c.id === Number(req.params.id));
@@ -170,15 +189,16 @@ demoRouter.put('/cakes/:id', requireAdmin, (req, res) => {
     if (Array.isArray(body.ingredients)) cake.ingredients = body.ingredients;
   }
   if (body.name !== undefined) cake.name = String(body.name);
-  if (body.price !== undefined) cake.price = Number(body.price) || 0;
-  if (body.stock_quantity !== undefined) cake.stock_quantity = Number(body.stock_quantity) || 0;
+  if (nextCategory !== 'bolos_cobertura' && body.price !== undefined) cake.price = Number(body.price) || 0;
+  if (nextCategory !== 'bolos_cobertura' && body.stock_quantity !== undefined) cake.stock_quantity = Number(body.stock_quantity) || 0;
   cake.category = nextCategory;
-  if (body.is_active !== undefined) cake.is_active = body.is_active !== false;
+  if (nextCategory === 'bolos_cobertura') { cake.price = 0; cake.stock_quantity = 0; cake.is_active = true; }
+  else if (body.is_active !== undefined) cake.is_active = body.is_active !== false;
   if (typeof body.image_data_url === 'string') cake.image_url = body.image_data_url;
   cake.updated_at = new Date().toISOString();
-  res.json({ cake });
+  res.json({ cake: presentCake(cake) });
 });
-demoRouter.patch('/cakes/:id/stock', requireAdmin, (req, res) => { const cake = cakes.find(c => c.id === Number(req.params.id)); if (!cake) { res.status(404).json({ error: 'Item não encontrado.' }); return; } cake.stock_quantity = Number(req.body?.new_stock ?? req.body?.stock_quantity ?? req.body?.quantity) || 0; res.json({ cake }); });
+demoRouter.patch('/cakes/:id/stock', requireAdmin, (req, res) => { const cake = cakes.find(c => c.id === Number(req.params.id)); if (!cake) { res.status(404).json({ error: 'Item não encontrado.' }); return; } if (cake.category === 'bolos_cobertura') { res.status(409).json({ error: 'O estoque do bolo especial é calculado pelo bolo e pela cobertura.' }); return; } cake.stock_quantity = Number(req.body?.new_stock ?? req.body?.stock_quantity ?? req.body?.quantity) || 0; res.json({ cake }); });
 demoRouter.delete('/cakes/:id', requireAdmin, (req, res) => {
   const target = cakes.find(cake => cake.id === Number(req.params.id));
   if (!target) { res.status(404).json({ error: 'Item não encontrado.' }); return; }
@@ -191,7 +211,7 @@ demoRouter.delete('/cakes/:id', requireAdmin, (req, res) => {
 });
 demoRouter.delete('/orders/:id', requireAdmin, (req, res) => { orders = orders.filter(o => o.id !== Number(req.params.id)); res.status(204).end(); });
 demoRouter.patch('/orders/:id/status', requireAdmin, (req, res) => { const order = orders.find(o => o.id === Number(req.params.id)); if (!order) { res.status(404).json({ error: 'Pedido não encontrado.' }); return; } order.status = String(req.body?.status || order.status); order.updated_at = new Date().toISOString(); res.json({ order, message: 'Status atualizado.' }); });
-demoRouter.post('/orders', sameOrigin, (req, res) => { const b = req.body || {}; const token = req.header('X-Cart-Token') || ''; const reserved = reservations.get(token); const requested = Array.isArray(b.items) ? b.items as { cake_id: number; quantity: number }[] : []; const orderItems = requested.flatMap((item, index) => { const cake = cakes.find(candidate => candidate.id === item.cake_id); if (!cake || cake.category === 'coberturas' || combinationStock(cake) < item.quantity || !reserved?.items.some(value => value.cake_id === item.cake_id)) return []; return [{ id: index + 1, cake_id: cake.id, cake_name: cake.name, quantity: item.quantity, unit_price: cake.price, subtotal: cake.price * item.quantity }]; }); if (orderItems.length !== requested.length) { res.status(409).json({ error: 'Uma das combinações não está mais disponível. Atualize a sacola.' }); return; } const order: DemoOrder = { id: nextOrderId++, order_code: `DEMO-${1000 + nextOrderId}`, customer_name: String(b.customer_name || b.customerName || 'Cliente de demonstração'), customer_phone: String(b.customer_phone || b.phone || ''), delivery_block: String(b.delivery_block || ''), delivery_apartment: String(b.delivery_apartment || ''), notes: String(b.notes || ''), payment_method: b.payment_method === 'credito' ? 'credito' : 'pix', total_amount: orderItems.reduce((sum, item) => sum + item.subtotal, 0), status: 'pendente', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), items: orderItems }; orders.unshift(order); reservations.delete(token); const responseOrder: DemoOrder & { pix_payload?: string | null; pix_txid?: string | null } = { ...order };
+demoRouter.post('/orders', sameOrigin, (req, res) => { const b = req.body || {}; const token = req.header('X-Cart-Token') || ''; const reserved = reservations.get(token); const requested = Array.isArray(b.items) ? b.items as { cake_id: number; quantity: number }[] : []; const orderItems = requested.flatMap((item, index) => { const cake = cakes.find(candidate => candidate.id === item.cake_id); if (!cake || cake.category === 'coberturas' || combinationStock(cake) < item.quantity || !reserved?.items.some(value => value.cake_id === item.cake_id)) return []; return [{ id: index + 1, cake_id: cake.id, cake_name: cake.name, quantity: item.quantity, unit_price: derivedPrice(cake), subtotal: derivedPrice(cake) * item.quantity }]; }); if (orderItems.length !== requested.length) { res.status(409).json({ error: 'Uma das combinações não está mais disponível. Atualize a sacola.' }); return; } for (const item of orderItems) { const cake = cakes.find(candidate => candidate.id === item.cake_id); if (!cake) continue; if (cake.category === 'bolos_cobertura') { const base = cakes.find(candidate => candidate.id === cake.base_cake_id); const coverage = cakes.find(candidate => candidate.id === cake.coverage_id); if (base) base.stock_quantity = Math.max(0, base.stock_quantity - item.quantity); if (coverage) coverage.stock_quantity = Math.max(0, coverage.stock_quantity - item.quantity); } else { cake.stock_quantity = Math.max(0, cake.stock_quantity - item.quantity); } } const order: DemoOrder = { id: nextOrderId++, order_code: `DEMO-${1000 + nextOrderId}`, customer_name: String(b.customer_name || b.customerName || 'Cliente de demonstração'), customer_phone: String(b.customer_phone || b.phone || ''), delivery_block: String(b.delivery_block || ''), delivery_apartment: String(b.delivery_apartment || ''), notes: String(b.notes || ''), payment_method: b.payment_method === 'credito' ? 'credito' : 'pix', total_amount: orderItems.reduce((sum, item) => sum + item.subtotal, 0), status: 'pendente', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), items: orderItems }; orders.unshift(order); reservations.delete(token); const responseOrder: DemoOrder & { pix_payload?: string | null; pix_txid?: string | null } = { ...order };
   if (responseOrder.payment_method === 'pix') {
     if (demoPixEncrypted) {
       const pix = buildOrderPixPayload(decryptPixKey(demoPixEncrypted), responseOrder.id, responseOrder.total_amount);

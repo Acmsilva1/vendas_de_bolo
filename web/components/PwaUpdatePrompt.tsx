@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { APP_VERSION } from '../version';
 
 export function PwaUpdatePrompt() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -98,7 +97,7 @@ export function PwaUpdatePrompt() {
       aria-label="Atualização do aplicativo disponível"
     >
       <p className="text-sm leading-snug text-slate-700">
-        <strong className="block text-slate-900">Nova versão v{APP_VERSION} disponível</strong>
+        <strong className="block text-slate-900">Nova versão disponível</strong>
         Atualize para receber as melhorias e novos recursos.
       </p>
       <button

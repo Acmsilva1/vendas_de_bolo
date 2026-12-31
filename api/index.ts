@@ -472,8 +472,9 @@ apiRouter.post('/cakes', requireAdmin, async (req: Request, res: Response) => {
       }
       finalIngredients = [...new Set([...base.ingredients, ...coverage.ingredients])];
     }
-    const numPrice = finiteNumber(price, MAX_PRICE);
-    const numStock = stock_quantity === undefined ? 1 : finiteNumber(stock_quantity, MAX_STOCK, true);
+    const isCombination = validCategory === 'bolos_cobertura';
+    const numPrice = isCombination ? 0 : finiteNumber(price, MAX_PRICE);
+    const numStock = isCombination ? 0 : stock_quantity === undefined ? 1 : finiteNumber(stock_quantity, MAX_STOCK, true);
 
     if (numPrice === null || numStock === null) {
       res.status(400).json({ error: 'Preço ou estoque inválido.' });
@@ -520,6 +521,13 @@ apiRouter.put('/cakes/:id', requireAdmin, async (req: Request, res: Response) =>
     }
 
     const { name, ingredients, category, price, stock_quantity, image_data_url, is_active, base_cake_id, coverage_id } = req.body;
+    const existing = await getCakeById(id);
+    if (!existing) {
+      res.status(404).json({ error: 'Bolo não encontrado.' });
+      return;
+    }
+    const nextCategory = category ?? existing.category;
+    const isCombination = nextCategory === 'bolos_cobertura';
     const updateData: Record<string, unknown> = {};
 
     if (name !== undefined) {
@@ -553,19 +561,25 @@ apiRouter.put('/cakes/:id', requireAdmin, async (req: Request, res: Response) =>
       updateData.coverage_id = nextCoverageId;
       updateData.ingredients = [...new Set([...base.ingredients, ...coverage.ingredients])];
     }
-    if (price !== undefined) {
-      const value = finiteNumber(price, MAX_PRICE);
-      if (value === null) { res.status(400).json({ error: 'Preço inválido.' }); return; }
-      updateData.price = value;
-    }
-    if (stock_quantity !== undefined) {
-      const value = finiteNumber(stock_quantity, MAX_STOCK, true);
-      if (value === null) { res.status(400).json({ error: 'Estoque inválido.' }); return; }
-      updateData.stock_quantity = value;
-    }
-    if (is_active !== undefined) {
-      if (typeof is_active !== 'boolean') { res.status(400).json({ error: 'Estado ativo inválido.' }); return; }
-      updateData.is_active = is_active;
+    if (isCombination) {
+      updateData.price = 0;
+      updateData.stock_quantity = 0;
+      updateData.is_active = true;
+    } else {
+      if (price !== undefined) {
+        const value = finiteNumber(price, MAX_PRICE);
+        if (value === null) { res.status(400).json({ error: 'Preço inválido.' }); return; }
+        updateData.price = value;
+      }
+      if (stock_quantity !== undefined) {
+        const value = finiteNumber(stock_quantity, MAX_STOCK, true);
+        if (value === null) { res.status(400).json({ error: 'Estoque inválido.' }); return; }
+        updateData.stock_quantity = value;
+      }
+      if (is_active !== undefined) {
+        if (typeof is_active !== 'boolean') { res.status(400).json({ error: 'Estado ativo inválido.' }); return; }
+        updateData.is_active = is_active;
+      }
     }
 
     const image = parseImageDataUrl(image_data_url);
@@ -595,6 +609,12 @@ apiRouter.patch('/cakes/:id/stock', requireAdmin, async (req: Request, res: Resp
     const stock = finiteNumber(new_stock, MAX_STOCK, true);
     if (id === null || stock === null) {
       res.status(400).json({ error: 'Estoque numérico inválido.' });
+      return;
+    }
+
+    const current = await getCakeById(id);
+    if (current?.category === 'bolos_cobertura') {
+      res.status(409).json({ error: 'O estoque do bolo especial é calculado pelo bolo e pela cobertura.' });
       return;
     }
 

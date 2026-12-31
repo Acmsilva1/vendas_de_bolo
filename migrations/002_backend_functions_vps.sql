@@ -9,6 +9,20 @@ DROP FUNCTION IF EXISTS vendas_de_bolo.vendas_backend_v14(text, jsonb);
 DROP FUNCTION IF EXISTS vendas_de_bolo.vendas_backend_v13(text, jsonb);
 DROP FUNCTION IF EXISTS vendas_de_bolo.vendas_backend_base(text, jsonb);
 
+CREATE OR REPLACE FUNCTION vendas_de_bolo.cake_is_active(c vendas_de_bolo.bolos)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path TO ''
+AS $function$
+  SELECT CASE
+    WHEN c.categoria = 'bolos_cobertura' THEN
+      COALESCE((SELECT b.ativo FROM vendas_de_bolo.bolos b WHERE b.id = c.bolo_base_id), false)
+      AND COALESCE((SELECT k.ativo FROM vendas_de_bolo.bolos k WHERE k.id = c.cobertura_id), false)
+    ELSE c.ativo
+  END;
+$function$;
+
 CREATE OR REPLACE FUNCTION vendas_de_bolo.cake_json(c vendas_de_bolo.bolos)
 RETURNS jsonb
 LANGUAGE sql
@@ -20,12 +34,18 @@ AS $function$
     'name', c.nome,
     'ingredients', c.ingredientes,
     'category', c.categoria,
-    'price', c.preco,
-    'stock_quantity', c.quantidade_disponivel,
+    'price', CASE WHEN c.categoria = 'bolos_cobertura' THEN
+      COALESCE((SELECT b.preco FROM vendas_de_bolo.bolos b WHERE b.id = c.bolo_base_id), 0)
+      + COALESCE((SELECT k.preco FROM vendas_de_bolo.bolos k WHERE k.id = c.cobertura_id), 0)
+      ELSE c.preco END,
+    'stock_quantity', CASE WHEN c.categoria = 'bolos_cobertura' THEN greatest(0, least(
+      COALESCE((SELECT b.quantidade_disponivel FROM vendas_de_bolo.bolos b WHERE b.id = c.bolo_base_id), 0),
+      COALESCE((SELECT k.quantidade_disponivel FROM vendas_de_bolo.bolos k WHERE k.id = c.cobertura_id), 0)
+    )) ELSE c.quantidade_disponivel END,
     'image_url', CASE WHEN c.imagem_dados IS NOT NULL
       THEN '/api/cakes/' || c.id || '/image?v=' || floor(extract(epoch FROM c.atualizado_em))::bigint
       ELSE c.imagem_url END,
-    'is_active', c.ativo,
+    'is_active', vendas_de_bolo.cake_is_active(c),
     'created_at', c.criado_em,
     'updated_at', c.atualizado_em,
     'base_cake_id', c.bolo_base_id,
@@ -76,8 +96,6 @@ AS $function$
   SELECT vendas_de_bolo.cake_json(c) || jsonb_build_object('stock_quantity',
     CASE
       WHEN c.categoria = 'bolos_cobertura' THEN greatest(0, least(
-        c.quantidade_disponivel - COALESCE((SELECT sum(r.quantidade) FROM vendas_de_bolo.reservas_carrinho r
-          WHERE r.bolo_id = c.id AND r.expira_em > clock_timestamp() AND (own_hash IS NULL OR r.token_hash <> own_hash)), 0),
         COALESCE((SELECT b.quantidade_disponivel - COALESCE((SELECT sum(r.quantidade) FROM vendas_de_bolo.reservas_carrinho r
           WHERE r.expira_em > clock_timestamp() AND (own_hash IS NULL OR r.token_hash <> own_hash)
             AND (r.bolo_id = b.id OR r.bolo_id IN (SELECT x.id FROM vendas_de_bolo.bolos x WHERE x.categoria = 'bolos_cobertura' AND x.bolo_base_id = b.id))), 0)
@@ -111,7 +129,7 @@ AS $function$
         'cake', vendas_de_bolo.cake_available(b, p_hash),
         'quantity', r.quantidade,
         'expires_at', r.expira_em,
-        'status', CASE WHEN r.expira_em > clock_timestamp() AND b.ativo THEN 'active' ELSE 'expired' END
+        'status', CASE WHEN r.expira_em > clock_timestamp() AND vendas_de_bolo.cake_is_active(b) THEN 'active' ELSE 'expired' END
       ) ORDER BY r.bolo_id)
       FROM vendas_de_bolo.reservas_carrinho r
       JOIN vendas_de_bolo.bolos b ON b.id = r.bolo_id
@@ -203,7 +221,7 @@ BEGIN
         RETURN '[]'::jsonb;
       END IF;
       SELECT COALESCE(jsonb_agg(vendas_de_bolo.cake_available(b, NULL) ORDER BY b.id ASC), '[]'::jsonb)
-        INTO result FROM vendas_de_bolo.bolos b WHERE b.ativo;
+        INTO result FROM vendas_de_bolo.bolos b WHERE vendas_de_bolo.cake_is_active(b);
     ELSE
       SELECT COALESCE(jsonb_agg(vendas_de_bolo.cake_json(b) ORDER BY b.id ASC), '[]'::jsonb)
         INTO result FROM vendas_de_bolo.bolos b;
@@ -221,7 +239,7 @@ BEGIN
         PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
         RETURN 'null'::jsonb;
       END IF;
-      SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = (p_data->>'id')::integer AND ativo;
+      SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = (p_data->>'id')::integer AND vendas_de_bolo.cake_is_active(vendas_de_bolo.bolos);
       result := CASE WHEN FOUND THEN vendas_de_bolo.cake_available(c, NULL) ELSE 'null'::jsonb END;
     ELSE
       SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = (p_data->>'id')::integer;
@@ -239,7 +257,7 @@ BEGIN
       PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
       RETURN 'null'::jsonb;
     END IF;
-    IF COALESCE((p_data->>'stock_quantity')::integer, c.quantidade_disponivel) < COALESCE((
+    IF c.categoria <> 'bolos_cobertura' AND COALESCE((p_data->>'stock_quantity')::integer, c.quantidade_disponivel) < COALESCE((
       SELECT sum(quantidade) FROM vendas_de_bolo.reservas_carrinho WHERE bolo_id = c.id AND expira_em > clock_timestamp()), 0) THEN
       PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
       PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
@@ -254,8 +272,8 @@ BEGIN
         PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
         RETURN 'null'::jsonb;
       END;
-      SELECT * INTO base_item FROM vendas_de_bolo.bolos WHERE id = base_id AND categoria = 'comum' AND ativo;
-      SELECT * INTO coverage_item FROM vendas_de_bolo.bolos WHERE id = coverage_id AND categoria = 'coberturas' AND ativo;
+      SELECT * INTO base_item FROM vendas_de_bolo.bolos WHERE id = base_id AND categoria = 'comum';
+      SELECT * INTO coverage_item FROM vendas_de_bolo.bolos WHERE id = coverage_id AND categoria = 'coberturas';
       IF base_item.id IS NULL OR coverage_item.id IS NULL THEN
         PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
         PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
@@ -265,10 +283,10 @@ BEGIN
         nome = COALESCE(p_data->>'name', nome),
         ingredientes = CASE WHEN p_data ? 'ingredients' THEN ARRAY(SELECT jsonb_array_elements_text(p_data->'ingredients')) ELSE ingredientes END,
         categoria = COALESCE(p_data->>'category', categoria),
-        preco = COALESCE((p_data->>'price')::numeric, preco),
-        quantidade_disponivel = COALESCE((p_data->>'stock_quantity')::integer, quantidade_disponivel),
+        preco = 0,
+        quantidade_disponivel = 0,
         imagem_url = COALESCE(p_data->>'image_url', imagem_url),
-        ativo = COALESCE((p_data->>'is_active')::boolean, ativo),
+        ativo = true,
         imagem_dados = COALESCE(decode(p_data->'image'->>'hex', 'hex'), imagem_dados),
         imagem_tipo = COALESCE(p_data->'image'->>'mimeType', imagem_tipo),
         bolo_base_id = base_id,
@@ -302,6 +320,11 @@ BEGIN
       PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
       PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
       RETURN 'null'::jsonb;
+    END IF;
+    IF c.categoria = 'bolos_cobertura' THEN
+      PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+      PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+      RETURN jsonb_build_object('combination_stock_locked', true, 'error', 'O estoque do bolo especial é calculado pelo bolo e pela cobertura.');
     END IF;
     previous := c.quantidade_disponivel;
     next_stock := greatest(0, floor((p_data->>'newStock')::numeric)::integer);
@@ -394,6 +417,12 @@ BEGIN
     PERFORM b.id FROM vendas_de_bolo.bolos b WHERE b.id IN (
       SELECT (i->>'cake_id')::integer FROM jsonb_array_elements(p_data->'items') i
       UNION SELECT bolo_id FROM vendas_de_bolo.reservas_carrinho WHERE token_hash = h
+      UNION SELECT bolo_base_id FROM vendas_de_bolo.bolos WHERE bolo_base_id IS NOT NULL AND id IN (
+        SELECT (i->>'cake_id')::integer FROM jsonb_array_elements(p_data->'items') i
+        UNION SELECT bolo_id FROM vendas_de_bolo.reservas_carrinho WHERE token_hash = h)
+      UNION SELECT cobertura_id FROM vendas_de_bolo.bolos WHERE cobertura_id IS NOT NULL AND id IN (
+        SELECT (i->>'cake_id')::integer FROM jsonb_array_elements(p_data->'items') i
+        UNION SELECT bolo_id FROM vendas_de_bolo.reservas_carrinho WHERE token_hash = h)
     ) ORDER BY b.id FOR UPDATE;
 
     moment := clock_timestamp();
@@ -407,7 +436,7 @@ BEGIN
           RETURN jsonb_build_object('success', false, 'order', NULL, 'statusCode', 409, 'error', 'Produto sem reserva. Adicione-o novamente à sacola.');
         END IF;
         SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = hold.bolo_id;
-        IF hold.expira_em <= moment OR NOT c.ativo THEN CONTINUE; END IF;
+        IF hold.expira_em <= moment OR NOT vendas_de_bolo.cake_is_active(c) THEN CONTINUE; END IF;
         IF hold.quantidade <> (item->>'quantity')::integer THEN
           PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
           PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
@@ -435,7 +464,7 @@ BEGIN
         RETURN jsonb_build_object('order', NULL, 'success', false, 'statusCode', 429, 'error', 'Limite de pedidos atingido. Aguarde 15 minutos.');
       END IF;
 
-      SELECT sum(b.preco * (i->>'quantity')::integer) INTO amount
+      SELECT sum((vendas_de_bolo.cake_json(b)->>'price')::numeric * (i->>'quantity')::integer) INTO amount
         FROM jsonb_array_elements(selected_items) i
         JOIN vendas_de_bolo.bolos b ON b.id = (i->>'cake_id')::integer;
       IF amount > 99999999.99 THEN
@@ -448,17 +477,35 @@ BEGIN
         FROM jsonb_array_elements(selected_items) i GROUP BY 1 ORDER BY 1
       LOOP
         SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = agg.id;
-        IF NOT FOUND OR NOT c.ativo THEN
+        IF NOT FOUND OR NOT vendas_de_bolo.cake_is_active(c) THEN
           PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
           PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
           RETURN jsonb_build_object('order', NULL, 'success', false, 'error', 'Item indisponível.');
         END IF;
-        IF c.quantidade_disponivel < agg.qty THEN
+        total := total + round((vendas_de_bolo.cake_json(c)->>'price')::numeric * agg.qty, 2);
+      END LOOP;
+
+      FOR agg IN
+        SELECT stock_id AS id, sum(qty)::integer AS qty FROM (
+          SELECT CASE WHEN b.categoria = 'bolos_cobertura' THEN b.bolo_base_id ELSE b.id END AS stock_id,
+                 (i->>'quantity')::integer AS qty
+          FROM jsonb_array_elements(selected_items) i
+          JOIN vendas_de_bolo.bolos b ON b.id = (i->>'cake_id')::integer
+          UNION ALL
+          SELECT b.cobertura_id, (i->>'quantity')::integer
+          FROM jsonb_array_elements(selected_items) i
+          JOIN vendas_de_bolo.bolos b ON b.id = (i->>'cake_id')::integer
+          WHERE b.categoria = 'bolos_cobertura'
+        ) demand
+        GROUP BY stock_id
+        ORDER BY stock_id
+      LOOP
+        SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = agg.id;
+        IF NOT FOUND OR NOT c.ativo OR (vendas_de_bolo.cake_available(c, h)->>'stock_quantity')::integer < agg.qty THEN
           PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
           PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
-          RETURN jsonb_build_object('order', NULL, 'success', false, 'error', format('Estoque insuficiente para "%s". Disponíveis: %s.', c.nome, c.quantidade_disponivel));
+          RETURN jsonb_build_object('order', NULL, 'success', false, 'statusCode', 409, 'error', format('Estoque insuficiente para "%s". Disponíveis: %s.', COALESCE(c.nome, 'item'), COALESCE((vendas_de_bolo.cake_available(c, h)->>'stock_quantity')::integer, 0)));
         END IF;
-        total := total + round(c.preco * agg.qty, 2);
       END LOOP;
 
       code := left('DJU-' || upper(replace(gen_random_uuid()::text, '-', '')), 24);
@@ -473,10 +520,28 @@ BEGIN
         FROM jsonb_array_elements(selected_items) i GROUP BY 1 ORDER BY 1
       LOOP
         SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = agg.id;
+        INSERT INTO vendas_de_bolo.itens_pedido(pedido_id, bolo_id, nome_bolo, quantidade, preco_unitario, subtotal)
+          VALUES (order_id, c.id, c.nome, agg.qty, (vendas_de_bolo.cake_json(c)->>'price')::numeric, round((vendas_de_bolo.cake_json(c)->>'price')::numeric * agg.qty, 2));
+      END LOOP;
+
+      FOR agg IN
+        SELECT stock_id AS id, sum(qty)::integer AS qty FROM (
+          SELECT CASE WHEN b.categoria = 'bolos_cobertura' THEN b.bolo_base_id ELSE b.id END AS stock_id,
+                 (i->>'quantity')::integer AS qty
+          FROM jsonb_array_elements(selected_items) i
+          JOIN vendas_de_bolo.bolos b ON b.id = (i->>'cake_id')::integer
+          UNION ALL
+          SELECT b.cobertura_id, (i->>'quantity')::integer
+          FROM jsonb_array_elements(selected_items) i
+          JOIN vendas_de_bolo.bolos b ON b.id = (i->>'cake_id')::integer
+          WHERE b.categoria = 'bolos_cobertura'
+        ) demand
+        GROUP BY stock_id
+        ORDER BY stock_id
+      LOOP
+        SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = agg.id FOR UPDATE;
         next_stock := c.quantidade_disponivel - agg.qty;
         UPDATE vendas_de_bolo.bolos SET quantidade_disponivel = next_stock, atualizado_em = CURRENT_TIMESTAMP WHERE id = agg.id;
-        INSERT INTO vendas_de_bolo.itens_pedido(pedido_id, bolo_id, nome_bolo, quantidade, preco_unitario, subtotal)
-          VALUES (order_id, c.id, c.nome, agg.qty, c.preco, round(c.preco * agg.qty, 2));
         INSERT INTO vendas_de_bolo.logs(pedido_id, bolo_id, tipo, descricao, quantidade_anterior, quantidade_nova)
           VALUES (order_id, c.id, 'venda', format('Reserva %s: %sx %s', code, agg.qty, c.nome), c.quantidade_disponivel, next_stock);
       END LOOP;
@@ -497,19 +562,52 @@ BEGIN
       SELECT * INTO hold FROM vendas_de_bolo.reservas_carrinho WHERE token_hash = h AND bolo_id = (item->>'cake_id')::integer;
       IF FOUND AND hold.expira_em <= moment AND NOT COALESCE(p_data->'renew_ids', '[]'::jsonb) @> jsonb_build_array(hold.bolo_id) THEN CONTINUE; END IF;
       SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = (item->>'cake_id')::integer;
-      IF NOT FOUND OR NOT c.ativo THEN
+      IF NOT FOUND OR NOT vendas_de_bolo.cake_is_active(c) THEN
         PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
         PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
         RETURN jsonb_build_object('success', false, 'statusCode', 409, 'error', 'Produto indisponível.', 'cart', vendas_de_bolo.cart_snapshot(h));
       END IF;
-      SELECT COALESCE(sum(quantidade), 0) INTO occupied FROM vendas_de_bolo.reservas_carrinho
-        WHERE bolo_id = c.id AND token_hash <> h AND expira_em > moment;
-      IF c.quantidade_disponivel - occupied < (item->>'quantity')::integer THEN
+      occupied := greatest(0, c.quantidade_disponivel - (vendas_de_bolo.cake_available(c, h)->>'stock_quantity')::integer);
+      IF (vendas_de_bolo.cake_available(c, h)->>'stock_quantity')::integer < (item->>'quantity')::integer THEN
         PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
         PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
-        RETURN jsonb_build_object('success', false, 'statusCode', 409, 'error', 'Estoque insuficiente para ' || c.nome || '. Disponível: ' || greatest(0, c.quantidade_disponivel - occupied) || '.', 'cart', vendas_de_bolo.cart_snapshot(h));
+        RETURN jsonb_build_object('success', false, 'statusCode', 409, 'error', 'Estoque insuficiente para ' || c.nome || '. Disponível: ' || greatest(0, (vendas_de_bolo.cake_available(c, h)->>'stock_quantity')::integer) || '.', 'cart', vendas_de_bolo.cart_snapshot(h));
       END IF;
     END LOOP;
+
+    IF EXISTS (
+      SELECT 1
+      FROM (
+        SELECT stock_id, sum(qty)::integer AS qty FROM (
+          SELECT CASE WHEN b.categoria = 'bolos_cobertura' THEN b.bolo_base_id ELSE b.id END AS stock_id,
+                 (i->>'quantity')::integer AS qty
+          FROM jsonb_array_elements(p_data->'items') i
+          JOIN vendas_de_bolo.bolos b ON b.id = (i->>'cake_id')::integer
+          WHERE NOT EXISTS (
+            SELECT 1 FROM vendas_de_bolo.reservas_carrinho hold
+            WHERE hold.token_hash = h AND hold.bolo_id = b.id AND hold.expira_em <= moment
+              AND NOT COALESCE(p_data->'renew_ids', '[]'::jsonb) @> jsonb_build_array(hold.bolo_id)
+          )
+          UNION ALL
+          SELECT b.cobertura_id, (i->>'quantity')::integer
+          FROM jsonb_array_elements(p_data->'items') i
+          JOIN vendas_de_bolo.bolos b ON b.id = (i->>'cake_id')::integer
+          WHERE b.categoria = 'bolos_cobertura'
+            AND NOT EXISTS (
+              SELECT 1 FROM vendas_de_bolo.reservas_carrinho hold
+              WHERE hold.token_hash = h AND hold.bolo_id = b.id AND hold.expira_em <= moment
+                AND NOT COALESCE(p_data->'renew_ids', '[]'::jsonb) @> jsonb_build_array(hold.bolo_id)
+            )
+        ) parts
+        GROUP BY stock_id
+      ) demand
+      JOIN vendas_de_bolo.bolos stock ON stock.id = demand.stock_id
+      WHERE demand.qty > (vendas_de_bolo.cake_available(stock, h)->>'stock_quantity')::integer
+    ) THEN
+      PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+      PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+      RETURN jsonb_build_object('success', false, 'statusCode', 409, 'error', 'Estoque insuficiente para a combinação de bolo e cobertura.', 'cart', vendas_de_bolo.cart_snapshot(h));
+    END IF;
 
     DELETE FROM vendas_de_bolo.reservas_carrinho WHERE token_hash = h AND bolo_id NOT IN
       (SELECT (i->>'cake_id')::integer FROM jsonb_array_elements(p_data->'items') i);
@@ -675,8 +773,8 @@ BEGIN
         PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
         RETURN 'null'::jsonb;
       END;
-      SELECT * INTO base_item FROM vendas_de_bolo.bolos WHERE id = base_id AND categoria = 'comum' AND ativo;
-      SELECT * INTO coverage_item FROM vendas_de_bolo.bolos WHERE id = coverage_id AND categoria = 'coberturas' AND ativo;
+      SELECT * INTO base_item FROM vendas_de_bolo.bolos WHERE id = base_id AND categoria = 'comum';
+      SELECT * INTO coverage_item FROM vendas_de_bolo.bolos WHERE id = coverage_id AND categoria = 'coberturas';
       IF NOT FOUND OR base_item.id IS NULL OR coverage_item.id IS NULL THEN
         PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
         PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
@@ -684,8 +782,8 @@ BEGIN
       END IF;
       INSERT INTO vendas_de_bolo.bolos(nome, ingredientes, categoria, preco, quantidade_disponivel, imagem_url, ativo, imagem_dados, imagem_tipo, bolo_base_id, cobertura_id)
         VALUES (p_data->>'name', ARRAY(SELECT jsonb_array_elements_text(p_data->'ingredients')), 'bolos_cobertura',
-          (p_data->>'price')::numeric, (p_data->>'stock_quantity')::integer, COALESCE(p_data->>'image_url', ''),
-          COALESCE((p_data->>'is_active')::boolean, true), decode(p_data->'image'->>'hex', 'hex'), p_data->'image'->>'mimeType', base_id, coverage_id)
+          0, 0, COALESCE(p_data->>'image_url', ''),
+          true, decode(p_data->'image'->>'hex', 'hex'), p_data->'image'->>'mimeType', base_id, coverage_id)
         RETURNING * INTO c;
     ELSE
       INSERT INTO vendas_de_bolo.bolos

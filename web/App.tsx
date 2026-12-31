@@ -10,7 +10,6 @@ const OrderModal = lazy(() => import('./features/checkout/OrderModal').then(modu
 const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
-import { APP_VERSION } from './version';
 import { CheckCircle2, AlertCircle, LockKeyhole, Sparkles } from 'lucide-react';
 
 const catalogWallpaper = `url("data:image/svg+xml,${encodeURIComponent(`
@@ -423,7 +422,6 @@ export const App: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 flex items-center justify-center">
           <p>
             🍰 <strong className="text-pink-700 font-serif">Delícias da Jú</strong> — Um toque especial para cada momento, com entrega no condomínio.
-            <span className="ml-2 whitespace-nowrap text-[10px] font-medium text-slate-400">v{APP_VERSION}</span>
           </p>
         </div>
       </footer>

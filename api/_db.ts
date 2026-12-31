@@ -274,6 +274,10 @@ async function reservationRpc<T>(operation: string, data: Record<string, unknown
   if (conflict?.reservation_conflict) {
     throw Object.assign(new Error(conflict.error || 'Há unidades reservadas deste produto.'), { statusCode: 409 });
   }
+  const locked = payload as { combination_stock_locked?: boolean; error?: string } | null;
+  if (locked?.combination_stock_locked) {
+    throw Object.assign(new Error(locked.error || 'O estoque do bolo especial é calculado pelo bolo e pela cobertura.'), { statusCode: 409 });
+  }
   return payload;
 }
 
@@ -337,17 +341,19 @@ export async function createCake(
       data.name,
       data.ingredients,
       data.category,
-      data.price,
-      data.stock_quantity,
+      data.category === 'bolos_cobertura' ? 0 : data.price,
+      data.category === 'bolos_cobertura' ? 0 : data.stock_quantity,
       data.image_url,
-      data.is_active,
+      data.category === 'bolos_cobertura' ? true : data.is_active,
       image?.buffer || null,
       image?.mimeType || null,
       data.base_cake_id ?? null,
       data.coverage_id ?? null
     ]
   );
-  return mapCake(result.rows[0]);
+  const created = mapCake(result.rows[0]);
+  if (created.category !== 'bolos_cobertura') return created;
+  return (await getCakeById(created.id)) ?? created;
 }
 
 export async function updateCake(id: number, data: Partial<Cake>, image?: CakeImageInput | null): Promise<Cake | null> {
