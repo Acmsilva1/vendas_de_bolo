@@ -239,7 +239,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
 
       if (res.ok) {
-        onRefreshCakes();
+        await onRefreshCakes();
         fetchOrdersAndStats();
         onNotify(
           delta > 0
@@ -375,9 +375,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         throw new Error(data.error || 'Não foi possível salvar o item.');
       }
 
+      await onRefreshCakes();
       setIsCakeModalOpen(false);
       setEditingCake(null);
-      onRefreshCakes();
       fetchOrdersAndStats();
       onNotify(editingCake ? 'Item atualizado com sucesso.' : 'Item cadastrado com sucesso.');
     } catch (err) {
@@ -749,7 +749,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 aria-pressed={selectedStockCategory === 'todas'}
-                onClick={() => setSelectedStockCategory('todas')}
+                onClick={() => { setSelectedStockCategory('todas'); void onRefreshCakes(); }}
                 className={`min-h-9 shrink-0 rounded-full border px-3 text-xs font-semibold transition-colors ${selectedStockCategory === 'todas' ? 'border-pink-600 bg-pink-600 text-white shadow-sm' : 'border-violet-200 bg-white text-slate-700 hover:border-pink-300 hover:bg-pink-50'}`}
               >
                 Todas <span className={selectedStockCategory === 'todas' ? 'text-pink-100' : 'text-slate-500'}>{cakes.length}</span>
@@ -761,7 +761,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     key={category.id}
                     type="button"
                     aria-pressed={selectedStockCategory === category.id}
-                    onClick={() => setSelectedStockCategory(category.id)}
+                    onClick={() => { setSelectedStockCategory(category.id); void onRefreshCakes(); }}
                     className={`min-h-9 shrink-0 rounded-full border px-3 text-xs font-semibold transition-colors ${selectedStockCategory === category.id ? 'border-pink-600 bg-pink-600 text-white shadow-sm' : 'border-violet-200 bg-white text-slate-700 hover:border-pink-300 hover:bg-pink-50'}`}
                   >
                     {category.label} <span className={selectedStockCategory === category.id ? 'text-pink-100' : 'text-slate-500'}>{count}</span>
@@ -777,7 +777,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <th className="py-3.5 px-4">Item</th>
                   <th className="py-3.5 px-4">Categoria</th>
                   <th className="py-3.5 px-4">Preço</th>
-                  <th className="py-3.5 px-4 text-center">Estoque disponível</th>
+                  <th className={selectedStockCategory === 'bolos_cobertura' ? 'py-3.5 px-4' : 'py-3.5 px-4 text-center'}>
+                    {selectedStockCategory === 'bolos_cobertura' ? 'Composição' : 'Estoque disponível'}
+                  </th>
                   <th className="py-3.5 px-4 text-right">Ações</th>
                 </tr>
               </thead>
@@ -798,11 +800,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 {categoryCakes.length}
                                 <span className="sm:hidden"> {categoryCakes.length === 1 ? 'sabor' : 'sabores'}</span>
                               </span>
+                              {category !== 'bolos_cobertura' && (
                               <span className="font-extrabold text-emerald-700">
                                 <span className="hidden sm:inline text-[10px] uppercase tracking-wider text-emerald-500">total de itens:</span>{' '}
                                 {categoryStock}
                                 <span className="sm:hidden"> un.</span>
                               </span>
+                              )}
                             </span>
                           );
                         })()}
@@ -812,6 +816,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   const isUpdating = updatingStockId === cake.id;
                   const isOut = cake.stock_quantity <= 0;
                   const isLow = cake.stock_quantity > 0 && cake.stock_quantity <= 2;
+                  const isCombination = cake.category === 'bolos_cobertura';
+                  const comboBase = isCombination ? cakes.find(item => item.id === cake.base_cake_id) : undefined;
+                  const comboCoverage = isCombination ? cakes.find(item => item.id === cake.coverage_id) : undefined;
+                  const displayedPrice = comboBase && comboCoverage ? Math.round((comboBase.price + comboCoverage.price) * 100) / 100 : cake.price;
+                  const displayedActive = comboBase && comboCoverage ? comboBase.is_active && comboCoverage.is_active : cake.is_active;
 
                   return (
                     <tr key={cake.id} className="hover:bg-violet-50/40 transition-colors">
@@ -829,9 +838,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <div>
                             <div className="stock-item-name font-semibold text-slate-900">{cake.name}</div>
                             {cake.category === 'bolos_cobertura' ? (
-                              <span className={`mt-1 inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2 text-[10px] font-semibold ${cake.is_active ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-700'}`}>
-                                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${cake.is_active ? 'bg-emerald-600' : 'bg-red-400'}`} />
-                                {cake.is_active ? 'Ativo' : 'Indisponível (bolo/cobertura off)'}
+                              <span className={`mt-1 inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2 text-[10px] font-semibold ${displayedActive ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-700'}`}>
+                                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${displayedActive ? 'bg-emerald-600' : 'bg-red-400'}`} />
+                                {displayedActive ? 'Ativo' : 'Indisponível (bolo/cobertura off)'}
                               </span>
                             ) : (
                             <button
@@ -861,15 +870,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                       {/* Preço */}
                       <td className="py-3 px-4 font-serif font-bold text-pink-700" data-label="Preço">
-                        R$ {cake.price.toFixed(2).replace('.', ',')}
+                        R$ {displayedPrice.toFixed(2).replace('.', ',')}
                       </td>
 
                       {/* Controle de Estoque com Botões Rápidos */}
-                      <td className="py-3 px-4" data-label="Estoque">
-                        {cake.category === 'bolos_cobertura' ? (
-                          <span className={`inline-flex min-h-8 items-center rounded-full border px-2 text-xs font-semibold ${isOut ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
-                            {cake.stock_quantity} un.
-                          </span>
+                      <td className={isCombination ? 'py-3 px-4 combination-composition' : 'py-3 px-4'} data-label={isCombination ? undefined : 'Estoque'}>
+                        {isCombination ? (
+                          <p className="text-xs text-slate-500 break-words">
+                            {comboBase && comboCoverage ? comboBase.name + ' + ' + comboCoverage.name : 'Combinação automática'}
+                          </p>
                         ) : (
                         <div className="flex items-center justify-center space-x-2">
                           <button
@@ -1205,7 +1214,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {formCategory === 'coberturas'
                       ? 'Cadastre o nome, os ingredientes e o valor unitário. A cobertura ficará apenas no painel admin por enquanto.'
                       : formCategory === 'bolos_cobertura'
-                        ? 'Monte uma combinação entre um bolo e uma cobertura já cadastrados. Ela só aparece no cardápio quando os dois têm estoque.'
+                        ? 'Monte uma combinação entre um bolo e uma cobertura já cadastrados. O preço é sempre a soma do bolo com a cobertura.'
                       : formCategory === 'sobremesas'
                         ? 'Sobremesas usam nome, ingredientes e valor unitário; não precisam de foto.'
                         : 'Este item terá nome, ingredientes, valor unitário e foto.'}
@@ -1225,7 +1234,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <label htmlFor="cake-combo-coverage" className="mb-1 block text-xs font-semibold text-slate-700">Cobertura *</label>
                       <select id="cake-combo-coverage" required value={formCoverageId} onChange={event => setFormCoverageId(event.target.value)} className="min-h-11 w-full rounded-xl border border-violet-200 bg-white px-3 text-sm text-slate-900">
                         <option value="">Selecione uma cobertura</option>
-                        {cakes.filter(cake => cake.category === 'coberturas').map(cake => <option key={cake.id} value={cake.id}>{cake.name} · {cake.stock_quantity > 0 ? `${cake.stock_quantity} disp.` : 'sem estoque hoje'}</option>)}
+                        {cakes.filter(cake => cake.category === 'coberturas').map(cake => <option key={cake.id} value={cake.id}>{cake.name} · R$ {cake.price.toFixed(2).replace('.', ',')}</option>)}
                       </select>
                     </div>
                   </div>
@@ -1262,15 +1271,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   const coverage = cakes.find(cake => cake.id === Number(formCoverageId) && cake.category === 'coberturas');
                   if (!base || !coverage) return null;
                   const price = base.price + coverage.price;
-                  const stock = Math.max(0, Math.min(base.stock_quantity, coverage.stock_quantity));
                   const active = base.is_active && coverage.is_active;
                   const money = (value: number) => value.toFixed(2).replace('.', ',');
                   return (
                     <div className="rounded-xl border border-pink-100 bg-rose-50/60 p-3 text-xs text-slate-700">
                       <p className="font-semibold text-slate-900">Receita automática</p>
-                      <p className="mt-1">O bolo especial não tem preço, estoque nem liga/desliga próprios. Esses valores vêm do bolo e da cobertura.</p>
+                      <p className="mt-1">O preço é a soma automática do bolo com a cobertura e acompanha qualquer alteração nesses itens.</p>
                       <p className="mt-2">Preço: R$ {money(price)} = bolo R$ {money(base.price)} + cobertura R$ {money(coverage.price)}</p>
-                      <p>Estoque: {stock} un.</p>
                       <p>Status: {active ? 'Ativo' : 'Indisponível (bolo/cobertura off)'}</p>
                     </div>
                   );

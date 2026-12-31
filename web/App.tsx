@@ -75,7 +75,7 @@ export const App: React.FC = () => {
   const fetchCakes = async (includeInactive = currentView === 'admin' && isAdminAuthenticated) => {
     const request = ++cakesRequest.current;
     try {
-      const res = await fetch(includeInactive ? '/api/cakes?all=true' : '/api/cakes');
+      const res = await fetch(includeInactive ? '/api/cakes?all=true' : '/api/cakes', { cache: 'no-store' });
       if (includeInactive && res.status === 401) setIsAdminAuthenticated(false);
       if (res.ok) {
         const data = await res.json();

@@ -584,9 +584,9 @@ BEGIN
           FROM jsonb_array_elements(p_data->'items') i
           JOIN vendas_de_bolo.bolos b ON b.id = (i->>'cake_id')::integer
           WHERE NOT EXISTS (
-            SELECT 1 FROM vendas_de_bolo.reservas_carrinho hold
-            WHERE hold.token_hash = h AND hold.bolo_id = b.id AND hold.expira_em <= moment
-              AND NOT COALESCE(p_data->'renew_ids', '[]'::jsonb) @> jsonb_build_array(hold.bolo_id)
+            SELECT 1 FROM vendas_de_bolo.reservas_carrinho existing_hold
+            WHERE existing_hold.token_hash = h AND existing_hold.bolo_id = b.id AND existing_hold.expira_em <= moment
+              AND NOT COALESCE(p_data->'renew_ids', '[]'::jsonb) @> jsonb_build_array(existing_hold.bolo_id)
           )
           UNION ALL
           SELECT b.cobertura_id, (i->>'quantity')::integer
@@ -594,9 +594,9 @@ BEGIN
           JOIN vendas_de_bolo.bolos b ON b.id = (i->>'cake_id')::integer
           WHERE b.categoria = 'bolos_cobertura'
             AND NOT EXISTS (
-              SELECT 1 FROM vendas_de_bolo.reservas_carrinho hold
-              WHERE hold.token_hash = h AND hold.bolo_id = b.id AND hold.expira_em <= moment
-                AND NOT COALESCE(p_data->'renew_ids', '[]'::jsonb) @> jsonb_build_array(hold.bolo_id)
+              SELECT 1 FROM vendas_de_bolo.reservas_carrinho existing_hold
+              WHERE existing_hold.token_hash = h AND existing_hold.bolo_id = b.id AND existing_hold.expira_em <= moment
+                AND NOT COALESCE(p_data->'renew_ids', '[]'::jsonb) @> jsonb_build_array(existing_hold.bolo_id)
             )
         ) parts
         GROUP BY stock_id

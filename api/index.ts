@@ -379,7 +379,7 @@ apiRouter.get('/cakes', async (req: Request, res: Response) => {
             id: combo.id,
             name: combo.name,
             image_url: combo.image_url,
-            price: combo.price,
+            price: Math.round((base.price + coverage.price) * 100) / 100,
             stock_quantity: available,
             ingredients: [...new Set([...base.ingredients, ...coverage.ingredients])],
             base_cake_id: base.id,

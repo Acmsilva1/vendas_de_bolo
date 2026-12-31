@@ -75,6 +75,12 @@ test('bolo especial deriva preço, estoque e status do bolo e da cobertura', asy
     assert.equal(listed?.price, 32);
     assert.equal((await publicOption())?.price, 32);
 
+    const updateToppingPrice = await fetch(`${baseUrl}/api/cakes/${topping.id}`, { method: 'PUT', headers: admin, body: JSON.stringify({ price: 9.5 }) });
+    assert.equal(updateToppingPrice.status, 200);
+    listed = await adminList();
+    assert.equal(listed?.price, 34.5);
+    assert.equal((await publicOption())?.price, 34.5);
+
     const updateToppingStock = await fetch(`${baseUrl}/api/cakes/${topping.id}/stock`, { method: 'PATCH', headers: admin, body: JSON.stringify({ new_stock: 2 }) });
     assert.equal(updateToppingStock.status, 200);
     listed = await adminList();
@@ -86,7 +92,7 @@ test('bolo especial deriva preço, estoque e status do bolo e da cobertura', asy
     const manual = await fetch(`${baseUrl}/api/cakes/${combo.id}`, { method: 'PUT', headers: admin, body: JSON.stringify({ price: 1, stock_quantity: 99, is_active: false, base_cake_id: base.id, coverage_id: topping.id, category: 'bolos_cobertura' }) });
     assert.equal(manual.status, 200);
     listed = await adminList();
-    assert.equal(listed?.price, 32);
+    assert.equal(listed?.price, 34.5);
     assert.equal(listed?.stock_quantity, 2);
     assert.equal(listed?.is_active, true);
 
@@ -113,8 +119,8 @@ test('bolo especial deriva preço, estoque e status do bolo e da cobertura', asy
     const placed = await order();
     const placedPayload = await placed.json();
     assert.equal(placed.status, 201, JSON.stringify(placedPayload));
-    assert.equal(placedPayload.order.items[0].unit_price, 32);
-    assert.equal(placedPayload.order.total_amount, 32);
+    assert.equal(placedPayload.order.items[0].unit_price, 34.5);
+    assert.equal(placedPayload.order.total_amount, 34.5);
 
     const offBase = await fetch(`${baseUrl}/api/cakes/${base.id}`, { method: 'PUT', headers: admin, body: JSON.stringify({ is_active: false }) });
     assert.equal(offBase.status, 200);

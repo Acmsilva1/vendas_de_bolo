@@ -218,6 +218,12 @@ select,
     font-size: 10px;
   }
 
+  .mobile-stock-table td.combination-composition::before { content: none; }
+  .mobile-stock-table td.combination-composition p {
+    min-width: 0;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
   .mobile-stock-table td:nth-child(4) > div { gap: 0.25rem; }
   .mobile-stock-table td:nth-child(4) span { width: 1.5rem; font-size: 12px; }
   .mobile-stock-table td:nth-child(5) {
