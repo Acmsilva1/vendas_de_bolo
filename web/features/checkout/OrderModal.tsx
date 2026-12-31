@@ -23,6 +23,18 @@ interface OrderModalProps {
 
 const money = (value: number) => Number(value || 0).toFixed(2).replace('.', ',');
 
+const downloadOrderPdf = async (order: Order): Promise<void> => {
+  const logo = await loadOrderPdfLogo();
+  const url = URL.createObjectURL(new Blob([createOrderPdf(order, logo)], { type: 'application/pdf' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'comprovante-delicias-da-ju.pdf';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 export const OrderModal: React.FC<OrderModalProps> = ({
   isOpen,
   onClose,
@@ -45,6 +57,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   const [retryUncertain, setRetryUncertain] = useState(false);
   const [submittedOrder, setSubmittedOrder] = useState<Order | null>(null);
   const [checkoutStep, setCheckoutStep] = useState<1 | 2 | 3>(1);
+  const autoDownloadedOrderRef = useRef<Order['id'] | null>(null);
   const requestRef = useRef<{ payload: string; key: string; token: string } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -52,6 +65,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
   const handleResetAndClose = useCallback(() => {
     if (requestRef.current) { onClose(); return; }
+    autoDownloadedOrderRef.current = null;
     setSubmittedOrder(null);
     setCustomerName('');
     setCustomerPhone('');
@@ -116,6 +130,10 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
   const hasActiveItems = cart.some(item => item.status !== 'expired');
   const cartIsEmpty = cart.length === 0;
+
+  useEffect(() => {
+    if (!isOpen) autoDownloadedOrderRef.current = null;
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) setCheckoutStep(1);
@@ -193,6 +211,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
       };
 
       if (!recovering) {
+        autoDownloadedOrderRef.current = null;
         const body = JSON.stringify(payload);
         const key = await pendingOrderKey(body);
         requestRef.current = { payload: body, key, token: cartToken };
@@ -217,6 +236,13 @@ export const OrderModal: React.FC<OrderModalProps> = ({
       setPixCopied(false);
       setPixCopyFailed(false);
       setSubmittedOrder(data.order);
+      const confirmedOrder: Order = data.order;
+      if (autoDownloadedOrderRef.current !== confirmedOrder.id) {
+        autoDownloadedOrderRef.current = confirmedOrder.id;
+        try {
+          void downloadOrderPdf(confirmedOrder).catch(() => {});
+        } catch {}
+      }
       onOrderSuccess(data.order);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao processar pedido.';
@@ -255,16 +281,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
   const handleDownloadPdf = async () => {
     if (!submittedOrder) return;
-
-    const logo = await loadOrderPdfLogo();
-    const url = URL.createObjectURL(new Blob([createOrderPdf(submittedOrder, logo)], { type: 'application/pdf' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'comprovante-delicias-da-ju.pdf';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await downloadOrderPdf(submittedOrder);
   };
 
   return (
