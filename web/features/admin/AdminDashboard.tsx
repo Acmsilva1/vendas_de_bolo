@@ -615,7 +615,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           }`}
         >
           <History className="w-4 h-4" />
-          <span>Pedidos anteriores ({stats?.totalOrdersCount ?? 0})</span>
+          <span>Histórico ({stats?.totalOrdersCount ?? 0})</span>
         </button>
       </div>
 
@@ -950,7 +950,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-              <h2 className="text-lg font-serif font-bold text-slate-900">Pedidos anteriores</h2>
+              <h2 className="text-lg font-serif font-bold text-slate-900">Histórico</h2>
               <p className="text-xs text-slate-600">
                 Total geral: <span className="font-bold text-pink-700">{stats?.totalOrdersCount ?? 0} pedidos</span>.
                 Consulte reservas já registradas sem alterar os registros de hoje.
@@ -996,7 +996,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     value={historySearchTerm}
                     onChange={event => setHistorySearchTerm(event.target.value)}
                     placeholder="Buscar por nome, bloco, apt, telefone ou sabor..."
-                    aria-label="Buscar pedidos anteriores"
+                    aria-label="Buscar no histórico"
                     className="w-full bg-transparent py-2 text-xs text-slate-900 outline-none"
                   />
                 </div>
