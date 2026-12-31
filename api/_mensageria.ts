@@ -32,35 +32,91 @@ function formatMoney(value: number): string {
   return Number(value || 0).toFixed(2).replace('.', ',');
 }
 
+function cleanText(value: unknown): string {
+  return String(value ?? '').replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, '[dado removido]').replace(/\bcpf\b[\s:.-]*(?:\d{11})?/gi, '[dado removido]').trim();
+}
+
+function oneLine(value: unknown): string {
+  return cleanText(value).replace(/\s+/g, ' ');
+}
+
+function deliveryParts(order: MensageriaOrder): string[] {
+  const block = oneLine(order.delivery_block);
+  const apartment = oneLine(order.delivery_apartment);
+  return [block ? 'Bloco ' + block : '', apartment ? 'Apto ' + apartment : ''].filter(Boolean);
+}
+
+function shorten(value: string, max: number): string {
+  const chars = Array.from(value);
+  if (chars.length <= max) return value;
+  return chars.slice(0, Math.max(0, max - 1)).join('').trimEnd() + '…';
+}
+
 export function buildCustomerWhatsappLink(order: MensageriaOrder): string | null {
   const phone = normalizeWhatsappPhone(order.customer_phone);
   if (!phone) return null;
-  const greeting = `Olá ${firstName(order.customer_name)}! Recebemos seu pedido #${order.order_code} no Delícias da Jú e já estamos confirmando os detalhes da entrega.`;
-  return `https://wa.me/${phone}?text=${encodeURIComponent(greeting)}`;
+  const customer = oneLine(order.customer_name);
+  const greeting = customer ? 'Olá, ' + shorten(firstName(customer), 40) + '! 😊🍰' : 'Olá, tudo bem? 😊🍰';
+  const payment = order.payment_method === 'pix' ? 'PIX' : 'Cartão';
+  const delivery = deliveryParts(order).map(part => shorten(part, 40));
+  const summary = ['🧁 *Total:* R$ ' + formatMoney(order.total_amount) + ' (' + payment + ')'];
+  if (delivery.length > 0) summary.push('📍 *Entrega:* ' + delivery.join(', '));
+  const message = [
+    greeting,
+    '',
+    'Passando aqui da *Delícias da Jú* para confirmar que recebemos seu pedido *#' + shorten(oneLine(order.order_code), 40) + '*! ✨',
+    '',
+    ...summary,
+    '',
+    'Já estamos cuidando de tudo com carinho e já te avisamos assim que sair para entrega! 💛',
+  ].join('\n');
+  return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message);
 }
 
+const SEPARATOR = '━━━━━━━━━━━━━━';
+
 export function formatOrderMensageriaMessage(order: MensageriaOrder): string {
-  const block = String(order.delivery_block || '').trim();
-  const apartment = String(order.delivery_apartment || '').trim();
-  const delivery = [block ? `Bloco ${block}` : '', apartment ? `Apto ${apartment}` : ''].filter(Boolean).join(', ') || 'Não informada';
-  const items = (order.items || []).map(item => `• ${item.quantity}× ${item.cake_name} — R$ ${formatMoney(item.subtotal)}`);
-  const payment = order.payment_method === 'pix' ? 'PIX' : 'Cartão';
-  const notes = String(order.notes || '').trim();
+  const customer = oneLine(order.customer_name) || 'Não informado';
+  const delivery = deliveryParts(order).join(' • ') || 'A combinar';
+  const items = (order.items || []).map(item => '▪️ ' + item.quantity + '× ' + shorten(oneLine(item.cake_name), 120) + ' — R$ ' + formatMoney(item.subtotal));
+  const payment = order.payment_method === 'pix' ? 'PIX' : 'Cartão de crédito';
+  const notes = cleanText(order.notes).replace(/\n{3,}/g, '\n\n');
   const link = buildCustomerWhatsappLink(order);
   const phone = normalizeWhatsappPhone(order.customer_phone);
-  const contact = link || (phone ? `+${phone}` : String(order.customer_phone || '').trim() || 'Não informado');
+  const formattedPhone = phone ? '(' + phone.slice(2, 4) + ') ' + phone.slice(4, -4) + '-' + phone.slice(-4) : '';
+  const contact = link || formattedPhone || oneLine(order.customer_phone) || 'Não informado';
 
-  const lines = [
-    `🎂 *Novo pedido #${order.order_code} — Delícias da Jú*`,
-    `*Cliente:* ${String(order.customer_name || '').trim()}`,
-    `*Entrega:* ${delivery}`,
-    '*Itens:*',
-    ...items,
-    `*Total:* R$ ${formatMoney(order.total_amount)} | *Pagamento:* ${payment}`,
+  const header = [
+    '🎂✨ *NOVO PEDIDO — DELÍCIAS DA JÚ* ✨🎂',
+    '🧾 *Pedido:* #' + oneLine(order.order_code),
+  ].join('\n');
+  const recipient = [
+    '👤 *Cliente:* ' + shorten(customer, 120),
+    '📍 *Entrega:* ' + shorten(delivery, 120),
+  ].join('\n');
+  const paymentLines = [
+    '💰 *Total:* R$ ' + formatMoney(order.total_amount),
+    '💳 *Pagamento:* ' + payment,
   ];
-  if (notes) lines.push(`*Obs:* ${notes}`);
-  lines.push('', '📲 *Falar com o cliente:*', contact);
-  return lines.join('\n').slice(0, MAX_MESSAGE_LENGTH);
+  if (notes) paymentLines.push('📝 *Observações:* ' + shorten(notes, 500));
+  const action = ['💬 *Responder cliente no WhatsApp:*', contact].join('\n');
+
+  const build = (visibleItems: string[]) => [
+    header,
+    recipient,
+    ['🍰 *Itens do pedido:*', ...visibleItems].join('\n'),
+    paymentLines.join('\n'),
+    action,
+  ].join('\n' + SEPARATOR + '\n');
+
+  let message = build(items);
+  let count = items.length;
+  while (message.length > MAX_MESSAGE_LENGTH && count > 0) {
+    count -= 1;
+    const remaining = items.length - count;
+    message = build([...items.slice(0, count), '▪️ … e mais ' + remaining + (remaining === 1 ? ' item' : ' itens')]);
+  }
+  return message;
 }
 
 function envValue(name: string, fallback: string): string {

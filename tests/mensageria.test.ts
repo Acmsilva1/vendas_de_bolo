@@ -52,40 +52,117 @@ test('normaliza telefones brasileiros com e sem DDI 55', () => {
   assert.equal(normalizeWhatsappPhone('55123'), null);
 });
 
+function decodeLinkText(link: string): string {
+  const query = link.split('?text=')[1];
+  assert.ok(query);
+  return decodeURIComponent(query);
+}
+
 test('gera link wa.me com saudação URL-encoded', () => {
   const link = buildCustomerWhatsappLink(order);
   assert.ok(link);
   const url = new URL(link);
   assert.equal(url.origin + url.pathname, 'https://wa.me/5527999990000');
-  assert.equal(
-    url.searchParams.get('text'),
-    'Olá Mariana! Recebemos seu pedido #DJU-ABC123 no Delícias da Jú e já estamos confirmando os detalhes da entrega.'
-  );
+  const expected = [
+    'Olá, Mariana! 😊🍰',
+    '',
+    'Passando aqui da *Delícias da Jú* para confirmar que recebemos seu pedido *#DJU-ABC123*! ✨',
+    '',
+    '🧁 *Total:* R$ 58,50 (PIX)',
+    '📍 *Entrega:* Bloco C, Apto 302',
+    '',
+    'Já estamos cuidando de tudo com carinho e já te avisamos assim que sair para entrega! 💛',
+  ].join('\n');
+  assert.equal(decodeLinkText(link), expected);
+  assert.equal(url.searchParams.get('text'), expected);
+  assert.equal(link, 'https://wa.me/5527999990000?text=' + encodeURIComponent(expected));
   assert.ok(link.includes('%20'));
+  assert.ok(link.includes('%0A'));
+  assert.ok(!link.includes('Sem lactose'));
+  assert.ok(link.length < 2000);
   assert.equal(buildCustomerWhatsappLink({ ...order, customer_phone: '123' }), null);
+
+  const card = buildCustomerWhatsappLink({ ...order, payment_method: 'credito', delivery_block: '', delivery_apartment: '' });
+  assert.ok(card);
+  const cardText = decodeLinkText(card);
+  assert.ok(cardText.includes('🧁 *Total:* R$ 58,50 (Cartão)'));
+  assert.ok(!cardText.includes('📍'));
+
+  const partial = buildCustomerWhatsappLink({ ...order, delivery_apartment: ' ', customer_name: 'Ana & Paula' });
+  assert.ok(partial);
+  assert.ok(decodeLinkText(partial).includes('📍 *Entrega:* Bloco C\n'));
+  assert.ok(!decodeLinkText(partial).includes('Apto'));
+
+  const special = buildCustomerWhatsappLink({ ...order, delivery_apartment: '10&1+#?' });
+  assert.ok(special);
+  assert.ok(decodeLinkText(special).includes('Apto 10&1+#?'));
 });
 
 test('formata a mensagem completa sem dados sensíveis', () => {
   const message = formatOrderMensageriaMessage(order);
-  assert.ok(message.startsWith('🎂 *Novo pedido #DJU-ABC123 — Delícias da Jú*'));
-  assert.ok(message.includes('*Cliente:* Mariana Costa'));
-  assert.ok(message.includes('*Entrega:* Bloco C, Apto 302'));
-  assert.ok(message.includes('*Itens:*'));
-  assert.ok(message.includes('• 2× Bolo de chocolate — R$ 40,00'));
-  assert.ok(message.includes('• 1× Empadão de frango — R$ 18,50'));
-  assert.ok(message.includes('*Total:* R$ 58,50 | *Pagamento:* PIX'));
-  assert.ok(message.includes('*Obs:* Sem lactose'));
-  assert.ok(message.includes('📲 *Falar com o cliente:*\nhttps://wa.me/5527999990000?text='));
-  assert.ok(!/pix_payload|pix_key|cpf/i.test(message));
+  const sep = '━━━━━━━━━━━━━━';
+  const link = buildCustomerWhatsappLink(order)!;
+  assert.equal(message, [
+    '🎂✨ *NOVO PEDIDO — DELÍCIAS DA JÚ* ✨🎂',
+    '🧾 *Pedido:* #DJU-ABC123',
+    sep,
+    '👤 *Cliente:* Mariana Costa',
+    '📍 *Entrega:* Bloco C • Apto 302',
+    sep,
+    '🍰 *Itens do pedido:*',
+    '▪️ 2× Bolo de chocolate — R$ 40,00',
+    '▪️ 1× Empadão de frango — R$ 18,50',
+    sep,
+    '💰 *Total:* R$ 58,50',
+    '💳 *Pagamento:* PIX',
+    '📝 *Observações:* Sem lactose',
+    sep,
+    '💬 *Responder cliente no WhatsApp:*',
+    link,
+  ].join('\n'));
+  assert.ok(message.includes('💬 *Responder cliente no WhatsApp:*\nhttps://wa.me/5527999990000?text='));
+  assert.ok(decodeLinkText(message.split('\n').at(-1)!).startsWith('Olá, Mariana! 😊🍰'));
+
+  const sensitive = {
+    ...order,
+    pix_payload: 'PAYLOAD-PIX-SENSIVEL',
+    pix_key: 'CHAVE-PIX-SENSIVEL',
+    pixKeyHash: 'HASH-PIX-SENSIVEL',
+    pix_txid: 'TXID-SENSIVEL',
+    cpf: '123.456.789-09',
+    notes: 'Sem lactose, CPF 123.456.789-09',
+  } as MensageriaOrder;
+  const safe = formatOrderMensageriaMessage(sensitive);
+  const safeLink = buildCustomerWhatsappLink(sensitive)!;
+  for (const output of [safe, decodeLinkText(safeLink)]) {
+    assert.ok(!/pix_payload|pix_key|cpf|PAYLOAD-PIX|CHAVE-PIX|HASH-PIX|TXID-SENSIVEL|123\.456\.789-09/i.test(output));
+  }
 
   const card = formatOrderMensageriaMessage({ ...order, payment_method: 'credito', notes: '', delivery_apartment: '' });
-  assert.ok(card.includes('*Pagamento:* Cartão'));
-  assert.ok(!card.includes('*Obs:*'));
-  assert.ok(card.includes('*Entrega:* Bloco C'));
+  assert.ok(card.includes('💳 *Pagamento:* Cartão de crédito'));
+  assert.ok(!card.includes('📝 *Observações:*'));
+  assert.ok(card.includes('📍 *Entrega:* Bloco C\n'));
+
+  const empty = formatOrderMensageriaMessage({ ...order, customer_name: '', notes: '   ', delivery_block: '', delivery_apartment: '' });
+  assert.ok(empty.includes('👤 *Cliente:* Não informado'));
+  assert.ok(empty.includes('📍 *Entrega:* A combinar'));
+  assert.ok(!empty.includes('📝 *Observações:*'));
+
+  const onlyApartment = formatOrderMensageriaMessage({ ...order, delivery_block: '', delivery_apartment: '101' });
+  assert.ok(onlyApartment.includes('📍 *Entrega:* Apto 101\n'));
 
   const invalidPhone = formatOrderMensageriaMessage({ ...order, customer_phone: '123' });
   assert.ok(!invalidPhone.includes('wa.me'));
-  assert.ok(invalidPhone.includes('📲 *Falar com o cliente:*\n123'));
+  assert.ok(invalidPhone.includes('💬 *Responder cliente no WhatsApp:*\n123'));
+
+  const large = formatOrderMensageriaMessage({
+    ...order,
+    items: Array.from({ length: 100 }, (_, i) => ({ ...order.items[0], cake_name: 'Bolo especial número ' + (i + 1) })),
+  });
+  assert.ok(large.length <= 3500);
+  assert.match(large, /e mais \d+ itens/);
+  assert.ok(large.includes('💰 *Total:* R$ 58,50'));
+  assert.ok(large.endsWith(link));
 });
 
 test('modo desabilitado não faz fetch', async () => {
