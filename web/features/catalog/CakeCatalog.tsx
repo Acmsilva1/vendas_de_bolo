@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Cake as CakeType, CakeCoverageOption, CartItem } from '../../types';
 import { filterCatalogItems } from './model/catalogSearch';
+import { CatalogImage } from './CatalogImage';
 import { ShoppingBag, Plus, Minus, Send, Sparkles, AlertTriangle, CheckCircle2, XCircle, CakeSlice, Banknote, Motorbike, Search, X } from 'lucide-react';
 
 interface CakeCatalogProps {
@@ -198,8 +199,8 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
               >
                 {/* Miniatura e disponibilidade */}
                 <div className="mobile-cake-image relative h-[4.5rem] w-[4.5rem] flex-shrink-0 overflow-hidden rounded-lg bg-rose-50 sm:h-20 sm:w-20">
-                  <img
-                    src={selectedCoverage?.image_url || cake.image_url || '/assets/cake-card.svg'}
+                  <CatalogImage
+                    src={selectedCoverage?.image_url || cake.image_url}
                     alt={selectedCoverage?.name || cake.name}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     referrerPolicy="no-referrer"
@@ -390,7 +391,7 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                     onClick={() => setPendingCoverageId(option.id)}
                     className={`overflow-hidden rounded-xl border text-left transition-colors ${pendingCoverageId === option.id ? 'border-pink-600 ring-2 ring-pink-200' : 'border-violet-100 hover:border-pink-300'}`}
                   >
-                    <img src={option.image_url || '/assets/cake-card.svg'} alt="" className="h-20 w-full object-cover" />
+                    <CatalogImage src={option.image_url} alt="" className="h-20 w-full object-cover" />
                     <span className="block px-2 pt-2 text-sm font-semibold text-slate-800">{option.name}</span>
                     <span className="block px-2 pb-2 text-xs font-bold text-pink-700">R$ {option.price.toFixed(2).replace('.', ',')}</span>
                   </button>

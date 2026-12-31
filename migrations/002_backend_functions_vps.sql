@@ -239,7 +239,7 @@ BEGIN
         PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
         RETURN 'null'::jsonb;
       END IF;
-      SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = (p_data->>'id')::integer AND vendas_de_bolo.cake_is_active(vendas_de_bolo.bolos);
+      SELECT b.* INTO c FROM vendas_de_bolo.bolos b WHERE b.id = (p_data->>'id')::integer AND vendas_de_bolo.cake_is_active(b);
       result := CASE WHEN FOUND THEN vendas_de_bolo.cake_available(c, NULL) ELSE 'null'::jsonb END;
     ELSE
       SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = (p_data->>'id')::integer;
