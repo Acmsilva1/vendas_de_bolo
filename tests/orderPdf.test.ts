@@ -21,6 +21,7 @@ test('PDF preserva acentos, dados do pedido, valores e horário de São Paulo', 
     assert.ok(text.includes(expected), expected);
   }
   assert.ok(!text.includes(order.customer_phone), 'não exporta telefone pessoal desnecessário');
+  assert.ok(!text.includes(order.order_code), 'não exporta código técnico do pedido');
   assert.ok(pdf.includes('/WinAnsiEncoding'));
 });
 

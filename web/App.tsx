@@ -214,7 +214,7 @@ export const App: React.FC = () => {
   const handleOrderSuccess = (order: Order) => {
     reservations.clear();
     fetchCakes();
-    showToast(`Reserva #${order.order_code} confirmada!`, 'success');
+    showToast('Reserva confirmada!', 'success');
   };
 
   const totalCartCount = cart.filter(item => item.status !== 'expired').reduce((sum, item) => sum + item.quantity, 0);

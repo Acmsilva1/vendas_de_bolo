@@ -209,7 +209,6 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     }
   };
 
-  const pixTransactionId = submittedOrder?.pix_txid || '';
   const pixCopyPaste = submittedOrder?.pix_payload || '';
 
   const submittedItemCount = submittedOrder ? submittedOrder.items.reduce((sum, item) => sum + Number(item.quantity || 0), 0) : 0;
@@ -241,7 +240,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     const url = URL.createObjectURL(new Blob([createOrderPdf(submittedOrder)], { type: 'application/pdf' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `reserva-${submittedOrder.order_code.replace(/[^a-zA-Z0-9_-]/g, '') || submittedOrder.id}-delicias-da-ju.pdf`;
+    link.download = 'reserva-delicias-da-ju.pdf';
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -306,13 +305,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-pink-200 bg-white text-pink-600 shadow-sm ring-4 ring-pink-100/70">
                   <CheckCircle className="h-8 w-8" />
                 </div>
-                <div className="mt-3 flex justify-center">
-                  <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-violet-200 bg-white/90 px-3 py-1 text-xs font-semibold text-violet-800">
-                    <span>Pedido</span>
-                    <span className="break-all font-mono">#{submittedOrder.order_code || submittedOrder.id}</span>
-                  </span>
-                </div>
-                <h3 className="mt-3 text-2xl font-serif font-bold tracking-tight text-pink-800 sm:text-3xl">
+                <h3 className="mt-4 text-2xl font-serif font-bold tracking-tight text-pink-800 sm:text-3xl">
                   Recebemos seu pedido!
                 </h3>
                 <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-slate-600">
@@ -351,17 +344,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         <span className="shrink-0 rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Pague antes da entrega</span>
                       </div>
 
-                      <div className="mt-3 grid gap-2 rounded-xl border border-emerald-100 bg-white p-3 sm:grid-cols-2">
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-medium text-slate-500">Valor a pagar</p>
-                          <p className="text-2xl font-serif font-bold tabular-nums text-emerald-700">R$ {money(submittedOrder.total_amount)}</p>
-                        </div>
-                        {pixTransactionId && (
-                          <div className="min-w-0 border-t border-emerald-100 pt-2 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
-                            <p className="text-[11px] font-medium text-slate-500">Identificador desta venda</p>
-                            <p className="mt-1 break-all font-mono text-xs font-semibold text-emerald-900">{pixTransactionId}</p>
-                          </div>
-                        )}
+                      <div className="mt-3 rounded-xl border border-emerald-100 bg-white p-3">
+                        <p className="text-[11px] font-medium text-slate-500">Valor a pagar</p>
+                        <p className="text-2xl font-serif font-bold tabular-nums text-emerald-700">R$ {money(submittedOrder.total_amount)}</p>
                       </div>
 
                       <label htmlFor="order-pix-copy-paste" className="mt-3 block text-xs font-semibold text-emerald-800">

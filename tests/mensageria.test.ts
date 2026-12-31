@@ -52,50 +52,18 @@ test('normaliza telefones brasileiros com e sem DDI 55', () => {
   assert.equal(normalizeWhatsappPhone('55123'), null);
 });
 
-function decodeLinkText(link: string): string {
-  const query = link.split('?text=')[1];
-  assert.ok(query);
-  return decodeURIComponent(query);
-}
-
-test('gera link wa.me com saudação URL-encoded', () => {
+test('gera link wa.me curto sem mensagem pré-preenchida', () => {
   const link = buildCustomerWhatsappLink(order);
+  assert.equal(link, 'https://wa.me/5527999990000');
   assert.ok(link);
+  assert.ok(!link.includes('?'));
+  assert.ok(!link.includes('text='));
   const url = new URL(link);
-  assert.equal(url.origin + url.pathname, 'https://wa.me/5527999990000');
-  const expected = [
-    'Olá, Mariana! 😊🍰',
-    '',
-    'Passando aqui da *Delícias da Jú* para confirmar que recebemos seu pedido *#DJU-ABC123*! ✨',
-    '',
-    '🧁 *Total:* R$ 58,50 (PIX)',
-    '📍 *Entrega:* Bloco C, Apto 302',
-    '',
-    'Já estamos cuidando de tudo com carinho e já te avisamos assim que sair para entrega! 💛',
-  ].join('\n');
-  assert.equal(decodeLinkText(link), expected);
-  assert.equal(url.searchParams.get('text'), expected);
-  assert.equal(link, 'https://wa.me/5527999990000?text=' + encodeURIComponent(expected));
-  assert.ok(link.includes('%20'));
-  assert.ok(link.includes('%0A'));
-  assert.ok(!link.includes('Sem lactose'));
-  assert.ok(link.length < 2000);
+  assert.equal(url.search, '');
+  assert.equal(url.hash, '');
+  assert.equal(buildCustomerWhatsappLink({ ...order, customer_phone: '2733334444' }), 'https://wa.me/552733334444');
+  assert.equal(buildCustomerWhatsappLink({ ...order, customer_phone: '55123' }), null);
   assert.equal(buildCustomerWhatsappLink({ ...order, customer_phone: '123' }), null);
-
-  const card = buildCustomerWhatsappLink({ ...order, payment_method: 'credito', delivery_block: '', delivery_apartment: '' });
-  assert.ok(card);
-  const cardText = decodeLinkText(card);
-  assert.ok(cardText.includes('🧁 *Total:* R$ 58,50 (Cartão)'));
-  assert.ok(!cardText.includes('📍'));
-
-  const partial = buildCustomerWhatsappLink({ ...order, delivery_apartment: ' ', customer_name: 'Ana & Paula' });
-  assert.ok(partial);
-  assert.ok(decodeLinkText(partial).includes('📍 *Entrega:* Bloco C\n'));
-  assert.ok(!decodeLinkText(partial).includes('Apto'));
-
-  const special = buildCustomerWhatsappLink({ ...order, delivery_apartment: '10&1+#?' });
-  assert.ok(special);
-  assert.ok(decodeLinkText(special).includes('Apto 10&1+#?'));
 });
 
 test('formata a mensagem completa sem dados sensíveis', () => {
@@ -104,7 +72,6 @@ test('formata a mensagem completa sem dados sensíveis', () => {
   const link = buildCustomerWhatsappLink(order)!;
   assert.equal(message, [
     '🎂✨ *NOVO PEDIDO — DELÍCIAS DA JÚ* ✨🎂',
-    '🧾 *Pedido:* #DJU-ABC123',
     sep,
     '👤 *Cliente:* Mariana Costa',
     '📍 *Entrega:* Bloco C • Apto 302',
@@ -120,8 +87,8 @@ test('formata a mensagem completa sem dados sensíveis', () => {
     '💬 *Responder cliente no WhatsApp:*',
     link,
   ].join('\n'));
-  assert.ok(message.includes('💬 *Responder cliente no WhatsApp:*\nhttps://wa.me/5527999990000?text='));
-  assert.ok(decodeLinkText(message.split('\n').at(-1)!).startsWith('Olá, Mariana! 😊🍰'));
+  assert.ok(message.endsWith('💬 *Responder cliente no WhatsApp:*' + String.fromCharCode(10) + 'https://wa.me/5527999990000'));
+  assert.equal(message.split(String.fromCharCode(10)).at(-1), 'https://wa.me/5527999990000');
 
   const sensitive = {
     ...order,
@@ -134,7 +101,7 @@ test('formata a mensagem completa sem dados sensíveis', () => {
   } as MensageriaOrder;
   const safe = formatOrderMensageriaMessage(sensitive);
   const safeLink = buildCustomerWhatsappLink(sensitive)!;
-  for (const output of [safe, decodeLinkText(safeLink)]) {
+  for (const output of [safe, safeLink]) {
     assert.ok(!/pix_payload|pix_key|cpf|PAYLOAD-PIX|CHAVE-PIX|HASH-PIX|TXID-SENSIVEL|123\.456\.789-09/i.test(output));
   }
 
@@ -163,6 +130,22 @@ test('formata a mensagem completa sem dados sensíveis', () => {
   assert.match(large, /e mais \d+ itens/);
   assert.ok(large.includes('💰 *Total:* R$ 58,50'));
   assert.ok(large.endsWith(link));
+});
+
+test('não exibe códigos técnicos na mensagem da loja nem no link do cliente', () => {
+  const technical = { ...order, id: 987654, order_code: 'DJU-5D66D23BB3184D129086', pix_txid: 'DJ987654', pixKeyHash: 'hash-tecnico-exemplo' } as MensageriaOrder;
+  const store = formatOrderMensageriaMessage(technical);
+  const link = buildCustomerWhatsappLink(technical);
+  assert.equal(link, 'https://wa.me/5527999990000');
+  assert.ok(store.startsWith('🎂✨ *NOVO PEDIDO — DELÍCIAS DA JÚ* ✨🎂' + String.fromCharCode(10) + '━━━━━━━━━━━━━━'));
+  for (const text of [store, link!]) {
+    assert.ok(!text.includes(technical.order_code));
+    assert.ok(!text.includes(encodeURIComponent(technical.order_code)));
+    assert.ok(!/DJU-|DJ987654|987654|hash-tecnico-exemplo/.test(text));
+    assert.ok(!text.includes('*Pedido:*'));
+    assert.ok(!text.includes('?text='));
+  }
+  assert.ok(store.endsWith('https://wa.me/5527999990000'));
 });
 
 test('modo desabilitado não faz fetch', async () => {
@@ -210,6 +193,9 @@ test('modo habilitado envia URL, Bearer e payload esperado pela Mensageria', asy
     assert.equal(body.event_type, 'pedido_realizado');
     assert.equal(body.audience, 'loja');
     assert.equal(body.idempotency_key, 'delicias-pedido:DJU-ABC123');
+    assert.equal(body.title, 'Novo pedido — Delícias da Jú');
+    assert.ok(!body.title.includes(order.order_code));
+    assert.ok(!body.message.includes(order.order_code));
     assert.equal(body.message, formatOrderMensageriaMessage(order));
   } finally {
     globalThis.fetch = nativeFetch;

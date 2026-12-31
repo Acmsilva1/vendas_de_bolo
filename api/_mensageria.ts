@@ -23,11 +23,6 @@ export function normalizeWhatsappPhone(rawPhone: string): string | null {
   return null;
 }
 
-function firstName(fullName: string): string {
-  const name = String(fullName || '').trim().split(/\s+/)[0] || '';
-  return name || 'tudo bem';
-}
-
 function formatMoney(value: number): string {
   return Number(value || 0).toFixed(2).replace('.', ',');
 }
@@ -52,25 +47,10 @@ function shorten(value: string, max: number): string {
   return chars.slice(0, Math.max(0, max - 1)).join('').trimEnd() + '…';
 }
 
-export function buildCustomerWhatsappLink(order: MensageriaOrder): string | null {
+export function buildCustomerWhatsappLink(order: Pick<MensageriaOrder, 'customer_phone'>): string | null {
   const phone = normalizeWhatsappPhone(order.customer_phone);
   if (!phone) return null;
-  const customer = oneLine(order.customer_name);
-  const greeting = customer ? 'Olá, ' + shorten(firstName(customer), 40) + '! 😊🍰' : 'Olá, tudo bem? 😊🍰';
-  const payment = order.payment_method === 'pix' ? 'PIX' : 'Cartão';
-  const delivery = deliveryParts(order).map(part => shorten(part, 40));
-  const summary = ['🧁 *Total:* R$ ' + formatMoney(order.total_amount) + ' (' + payment + ')'];
-  if (delivery.length > 0) summary.push('📍 *Entrega:* ' + delivery.join(', '));
-  const message = [
-    greeting,
-    '',
-    'Passando aqui da *Delícias da Jú* para confirmar que recebemos seu pedido *#' + shorten(oneLine(order.order_code), 40) + '*! ✨',
-    '',
-    ...summary,
-    '',
-    'Já estamos cuidando de tudo com carinho e já te avisamos assim que sair para entrega! 💛',
-  ].join('\n');
-  return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message);
+  return 'https://wa.me/' + phone;
 }
 
 const SEPARATOR = '━━━━━━━━━━━━━━';
@@ -86,10 +66,7 @@ export function formatOrderMensageriaMessage(order: MensageriaOrder): string {
   const formattedPhone = phone ? '(' + phone.slice(2, 4) + ') ' + phone.slice(4, -4) + '-' + phone.slice(-4) : '';
   const contact = link || formattedPhone || oneLine(order.customer_phone) || 'Não informado';
 
-  const header = [
-    '🎂✨ *NOVO PEDIDO — DELÍCIAS DA JÚ* ✨🎂',
-    '🧾 *Pedido:* #' + oneLine(order.order_code),
-  ].join('\n');
+  const header = '🎂✨ *NOVO PEDIDO — DELÍCIAS DA JÚ* ✨🎂';
   const recipient = [
     '👤 *Cliente:* ' + shorten(customer, 120),
     '📍 *Entrega:* ' + shorten(delivery, 120),
@@ -139,7 +116,7 @@ export async function notifyOrderCreated(order: MensageriaOrder): Promise<Mensag
       event_type: envValue('MENSAGERIA_EVENT_TYPE', 'pedido_realizado'),
       audience: envValue('MENSAGERIA_AUDIENCE', 'loja'),
       idempotency_key: `delicias-pedido:${order.order_code || order.id}`,
-      title: `Novo pedido #${order.order_code} — Delícias da Jú`.slice(0, 120),
+      title: 'Novo pedido — Delícias da Jú',
       message: formatOrderMensageriaMessage(order),
     };
     const response = await fetch(url, {
