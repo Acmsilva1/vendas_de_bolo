@@ -210,12 +210,6 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                     decoding="async"
                   />
                   <PromoTag text={selectedCoverage ? selectedCoverage.promo_tag : cake.category === 'bolos_cobertura' ? cake.promo_tag : ''} />
-                  {selectedCoverage && !selectedCoverage.promo_tag?.trim() && (
-                      <span className="absolute left-1 top-1 max-w-[calc(100%-0.5rem)] truncate rounded-full border border-white/60 bg-white/95 px-1.5 py-0.5 text-[8px] font-bold text-pink-800 shadow-sm">
-                      Cobertura selecionada
-                    </span>
-                  )}
-
                   {/* Indicador de estoque */}
                   <div className="absolute inset-x-0.5 bottom-0.5">
                     {isOutOfStock ? (
