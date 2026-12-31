@@ -32,13 +32,23 @@ export function PwaUpdatePrompt() {
       window.location.reload();
     };
 
+    let lastUpdateCheck = 0;
     const checkForUpdates = () => {
-      if (document.visibilityState === 'visible') void registration?.update().catch(() => undefined);
+      if (!registration || document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (lastUpdateCheck && now >= lastUpdateCheck && now - lastUpdateCheck < 60_000) return;
+      lastUpdateCheck = now;
+      void registration.update().catch(() => undefined);
+    };
+
+    const checkOnVisibilityChange = () => {
+      if (document.visibilityState === 'visible') checkForUpdates();
     };
 
     let cancelled = false;
     navigator.serviceWorker.addEventListener('controllerchange', reloadAfterUpdate);
-    document.addEventListener('visibilitychange', checkForUpdates);
+    document.addEventListener('visibilitychange', checkOnVisibilityChange);
+    window.addEventListener('focus', checkForUpdates);
 
     void navigator.serviceWorker.ready.then(readyRegistration => {
       if (cancelled) return;
@@ -53,7 +63,8 @@ export function PwaUpdatePrompt() {
     return () => {
       cancelled = true;
       if (updateCheck) clearInterval(updateCheck);
-      document.removeEventListener('visibilitychange', checkForUpdates);
+      document.removeEventListener('visibilitychange', checkOnVisibilityChange);
+      window.removeEventListener('focus', checkForUpdates);
       navigator.serviceWorker.removeEventListener('controllerchange', reloadAfterUpdate);
       registration?.removeEventListener('updatefound', watchInstallingWorker);
       installingWorker?.removeEventListener('statechange', revealWaitingWorker);
