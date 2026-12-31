@@ -17,6 +17,8 @@ const cakeColumns = `
   nome AS name,
   ingredientes AS ingredients,
   categoria AS category,
+  bolo_base_id AS base_cake_id,
+  cobertura_id AS coverage_id,
   preco AS price,
   quantidade_disponivel AS stock_quantity,
   CASE
@@ -90,8 +92,8 @@ export async function initDatabase(): Promise<{ isPostgres: boolean; message: st
     const config = getSupabaseConfig();
     if (config) {
       const health = await supabaseRpc<{ ok: boolean; version?: number }>(config, 'health');
-      if (!health?.ok || health.version !== 20) {
-        throw new Error('Supabase HTTPS: execute as migrations até 021_exclusao_permanente_sabores.sql antes de usar este backend.');
+      if (!health?.ok || health.version !== 21) {
+        throw new Error('Supabase HTTPS: execute as migrations até 022_combinacoes_bolos_cobertura.sql antes de usar este backend.');
       }
       if (process.env.ADMIN_INITIAL_PASSWORD) {
         await supabaseRpc(config, 'ensure_admin', {
@@ -142,7 +144,7 @@ export async function initDatabase(): Promise<{ isPostgres: boolean; message: st
     usePostgres = true;
     await runSchema(pgPool, schema);
     // The local database uses the same transactional functions as HTTPS, in its own schema.
-    for (const name of ['012_supabase_https.sql', '013_pedidos_seguros.sql', '014_reservas_temporarias.sql', '015_status_loja.sql', '016_historico_reservas.sql', '017_sessoes_admin.sql', '018_troca_senha_admin.sql', '019_reparar_cadeia_sessoes.sql', '020_troca_senha_primeiro_acesso.sql', '021_exclusao_permanente_sabores.sql']) {
+    for (const name of ['012_supabase_https.sql', '013_pedidos_seguros.sql', '014_reservas_temporarias.sql', '015_status_loja.sql', '016_historico_reservas.sql', '017_sessoes_admin.sql', '018_troca_senha_admin.sql', '019_reparar_cadeia_sessoes.sql', '020_troca_senha_primeiro_acesso.sql', '021_exclusao_permanente_sabores.sql', '022_combinacoes_bolos_cobertura.sql']) {
       const sql = (await readFile(resolve(process.cwd(), 'migrations', name), 'utf8'))
         .replaceAll('ALTER FUNCTION public.vendas_backend(text, jsonb) SET SCHEMA vendas_de_bolo;', '')
         .replaceAll('vendas_de_bolo.vendas_backend(text, jsonb) RENAME', 'vendas_de_bolo.local_backend(text, jsonb) RENAME')
@@ -190,6 +192,18 @@ async function runSchema(pool: Pool, schema: string): Promise<void> {
       atualizado_em TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     ALTER TABLE bolos ADD COLUMN IF NOT EXISTS ingredientes TEXT[] NOT NULL DEFAULT '{}';
+    ALTER TABLE bolos DROP CONSTRAINT IF EXISTS bolos_categoria_check;
+    ALTER TABLE bolos ADD CONSTRAINT bolos_categoria_check
+      CHECK (categoria IN ('comum', 'com_cobertura', 'sobremesas', 'coberturas', 'bolos_cobertura'));
+    ALTER TABLE bolos ADD COLUMN IF NOT EXISTS bolo_base_id INTEGER REFERENCES bolos(id) ON DELETE CASCADE;
+    ALTER TABLE bolos ADD COLUMN IF NOT EXISTS cobertura_id INTEGER REFERENCES bolos(id) ON DELETE CASCADE;
+    ALTER TABLE bolos DROP CONSTRAINT IF EXISTS bolos_combinacao_refs_check;
+    ALTER TABLE bolos ADD CONSTRAINT bolos_combinacao_refs_check CHECK (
+      (categoria = 'bolos_cobertura' AND bolo_base_id IS NOT NULL AND cobertura_id IS NOT NULL)
+      OR (categoria <> 'bolos_cobertura' AND bolo_base_id IS NULL AND cobertura_id IS NULL)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_bolos_combinacao_unica ON bolos(bolo_base_id, cobertura_id)
+      WHERE categoria = 'bolos_cobertura';
     CREATE TABLE IF NOT EXISTS pedidos (
       id SERIAL PRIMARY KEY,
       codigo VARCHAR(24) UNIQUE NOT NULL,
@@ -434,8 +448,8 @@ export async function createCake(
 ): Promise<Cake> {
   if (supabaseConfig) return supabaseRpc(supabaseConfig, 'cake_create', { ...data, image: encodeImage(image) });
   const result = await requirePool().query(
-    `INSERT INTO bolos (nome, ingredientes, categoria, preco, quantidade_disponivel, imagem_url, ativo, imagem_dados, imagem_tipo)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    `INSERT INTO bolos (nome, ingredientes, categoria, preco, quantidade_disponivel, imagem_url, ativo, imagem_dados, imagem_tipo, bolo_base_id, cobertura_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING ${cakeColumns}`,
     [
       data.name,
@@ -446,7 +460,9 @@ export async function createCake(
       data.image_url,
       data.is_active,
       image?.buffer || null,
-      image?.mimeType || null
+      image?.mimeType || null,
+      data.base_cake_id ?? null,
+      data.coverage_id ?? null
     ]
   );
   return mapCake(result.rows[0]);

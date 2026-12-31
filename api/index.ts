@@ -342,7 +342,32 @@ apiRouter.get('/cakes', async (req: Request, res: Response) => {
   try {
     res.setHeader('Cache-Control', 'no-store');
     const onlyActive = req.query.all !== 'true' || !(await isAdminRequest(req));
-    const [cakes, store] = await Promise.all([getAllCakes(onlyActive), getStoreStatus()]);
+    const [allCakes, store] = await Promise.all([getAllCakes(onlyActive), getStoreStatus()]);
+    let cakes = allCakes;
+    if (onlyActive) {
+      const byId = new Map(allCakes.map(cake => [cake.id, cake]));
+      const combinations = allCakes.filter(cake => cake.category === 'bolos_cobertura' && cake.is_active);
+      cakes = allCakes.filter(cake => cake.category !== 'coberturas' && cake.category !== 'bolos_cobertura' && cake.is_active).map(base => {
+        const coverageOptions = base.category === 'comum' ? combinations.flatMap(combo => {
+          const coverage = combo.coverage_id ? byId.get(combo.coverage_id) : undefined;
+          if (combo.base_cake_id !== base.id || !coverage?.is_active) return [];
+          const available = Math.max(0, Math.min(combo.stock_quantity, base.stock_quantity, coverage.stock_quantity));
+          if (available <= 0) return [];
+          return [{
+            id: combo.id,
+            name: combo.name,
+            image_url: combo.image_url,
+            price: combo.price,
+            stock_quantity: available,
+            ingredients: [...new Set([...base.ingredients, ...coverage.ingredients])],
+            base_cake_id: base.id,
+            coverage_id: coverage.id,
+            coverage_name: coverage.name
+          }];
+        }) : undefined;
+        return { ...base, ...(coverageOptions ? { coverage_options: coverageOptions } : {}) };
+      });
+    }
     res.json({ cakes, store, isPostgres: isPostgresActive() });
   } catch (err) {
     console.error('Erro ao buscar bolos:', err);
@@ -357,8 +382,9 @@ apiRouter.get('/cakes/:id/image', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'ID inválido.' });
       return;
     }
-    const cake = await getCakeById(id, !(await isAdminRequest(req)));
-    if (!cake || (!cake.is_active && !(await isAdminRequest(req)))) {
+    const isAdmin = await isAdminRequest(req);
+    const cake = await getCakeById(id, !isAdmin);
+    if (!cake || cake.category === 'coberturas' && !isAdmin || (!cake.is_active && !isAdmin)) {
       res.status(404).json({ error: 'Imagem não encontrada.' });
       return;
     }
@@ -383,8 +409,9 @@ apiRouter.get('/cakes/:id', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'ID inválido.' });
       return;
     }
-    const cake = await getCakeById(id, !(await isAdminRequest(req)));
-    if (!cake || (!cake.is_active && !(await isAdminRequest(req)))) {
+    const isAdmin = await isAdminRequest(req);
+    const cake = await getCakeById(id, !isAdmin);
+    if (!cake || (cake.category === 'coberturas' && !isAdmin) || (!cake.is_active && !isAdmin)) {
       res.status(404).json({ error: 'Bolo não encontrado.' });
       return;
     }
@@ -398,7 +425,7 @@ apiRouter.get('/cakes/:id', async (req: Request, res: Response) => {
 // Criar novo bolo (Admin)
 apiRouter.post('/cakes', requireAdmin, async (req: Request, res: Response) => {
   try {
-    const { name, ingredients, category, price, stock_quantity, image_data_url } = req.body;
+    const { name, ingredients, category, price, stock_quantity, image_data_url, base_cake_id, coverage_id } = req.body;
 
     const sanitizedName = sanitize(name, 100);
     if (!sanitizedName) {
@@ -406,8 +433,25 @@ apiRouter.post('/cakes', requireAdmin, async (req: Request, res: Response) => {
       return;
     }
 
+    if (category !== undefined && !isItemCategory(category)) {
+      res.status(400).json({ error: 'Categoria inválida.' }); return;
+    }
+    const validCategory = category === undefined ? 'comum' : category;
+    let baseCakeId: number | undefined;
+    let coverageId: number | undefined;
+    let finalIngredients = sanitizeIngredients(ingredients);
+    if (validCategory === 'bolos_cobertura') {
+      baseCakeId = positiveId(base_cake_id) ?? undefined;
+      coverageId = positiveId(coverage_id) ?? undefined;
+      if (!baseCakeId || !coverageId) { res.status(400).json({ error: 'Selecione um bolo e uma cobertura válidos.' }); return; }
+      const [base, coverage] = await Promise.all([getCakeById(baseCakeId), getCakeById(coverageId)]);
+      if (!base || base.category !== 'comum' || !coverage || coverage.category !== 'coberturas') {
+        res.status(400).json({ error: 'A combinação precisa usar um bolo comum e uma cobertura cadastrada.' }); return;
+      }
+      finalIngredients = [...new Set([...base.ingredients, ...coverage.ingredients])];
+    }
     const numPrice = finiteNumber(price, MAX_PRICE);
-    const numStock = stock_quantity === undefined ? 0 : finiteNumber(stock_quantity, MAX_STOCK, true);
+    const numStock = stock_quantity === undefined ? 1 : finiteNumber(stock_quantity, MAX_STOCK, true);
 
     if (numPrice === null || numStock === null) {
       res.status(400).json({ error: 'Preço ou estoque inválido.' });
@@ -415,27 +459,25 @@ apiRouter.post('/cakes', requireAdmin, async (req: Request, res: Response) => {
     }
 
     const image = parseImageDataUrl(image_data_url);
-    if (!image) {
+    const imageRequired = validCategory !== 'sobremesas' && validCategory !== 'coberturas';
+    if (imageRequired && !image) {
       res.status(400).json({ error: 'Selecione uma imagem para o bolo.' });
       return;
     }
 
-    if (category !== undefined && !isItemCategory(category)) {
-      res.status(400).json({ error: 'Categoria inválida.' }); return;
-    }
-    const validCategory = category === undefined ? 'comum' : category;
-
     const newCake = await createCake({
       name: sanitizedName,
-      ingredients: sanitizeIngredients(ingredients),
+      ingredients: finalIngredients,
       category: validCategory,
       price: numPrice,
       stock_quantity: numStock,
       image_url: '',
-      is_active: true
+      is_active: true,
+      base_cake_id: baseCakeId,
+      coverage_id: coverageId
     }, image);
 
-    res.status(201).json({ cake: newCake, message: 'Bolo cadastrado com sucesso!' });
+    res.status(201).json({ cake: newCake, message: 'Item cadastrado com sucesso!' });
   } catch (err) {
     console.error('Erro ao cadastrar bolo:', err);
     const isImageError = err instanceof Error && /imagem|arquivo/i.test(err.message);
@@ -455,7 +497,7 @@ apiRouter.put('/cakes/:id', requireAdmin, async (req: Request, res: Response) =>
       return;
     }
 
-    const { name, ingredients, category, price, stock_quantity, image_data_url, is_active } = req.body;
+    const { name, ingredients, category, price, stock_quantity, image_data_url, is_active, base_cake_id, coverage_id } = req.body;
     const updateData: Record<string, unknown> = {};
 
     if (name !== undefined) {
@@ -470,6 +512,24 @@ apiRouter.put('/cakes/:id', requireAdmin, async (req: Request, res: Response) =>
         return;
       }
       updateData.category = category;
+      if (category !== 'bolos_cobertura') {
+        updateData.base_cake_id = null;
+        updateData.coverage_id = null;
+      }
+    }
+    if (category === 'bolos_cobertura' || base_cake_id !== undefined || coverage_id !== undefined) {
+      const nextBaseId = positiveId(base_cake_id) ?? (category === undefined ? undefined : null);
+      const nextCoverageId = positiveId(coverage_id) ?? (category === undefined ? undefined : null);
+      if (nextBaseId === null || nextCoverageId === null || nextBaseId === undefined || nextCoverageId === undefined) {
+        res.status(400).json({ error: 'Selecione um bolo e uma cobertura válidos.' }); return;
+      }
+      const [base, coverage] = await Promise.all([getCakeById(nextBaseId), getCakeById(nextCoverageId)]);
+      if (!base || base.category !== 'comum' || !coverage || coverage.category !== 'coberturas') {
+        res.status(400).json({ error: 'A combinação precisa usar um bolo comum e uma cobertura cadastrada.' }); return;
+      }
+      updateData.base_cake_id = nextBaseId;
+      updateData.coverage_id = nextCoverageId;
+      updateData.ingredients = [...new Set([...base.ingredients, ...coverage.ingredients])];
     }
     if (price !== undefined) {
       const value = finiteNumber(price, MAX_PRICE);

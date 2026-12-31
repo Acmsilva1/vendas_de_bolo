@@ -13,6 +13,8 @@ export interface Cake {
   updated_at?: string;
   coverage_options?: CakeCoverageOption[];
   selected_coverage?: CakeCoverageOption;
+  base_cake_id?: number;
+  coverage_id?: number;
 }
 
 export interface CakeCoverageOption {
@@ -20,6 +22,11 @@ export interface CakeCoverageOption {
   name: string;
   image_url: string;
   price: number;
+  stock_quantity?: number;
+  ingredients?: string[];
+  base_cake_id?: number;
+  coverage_id?: number;
+  coverage_name?: string;
 }
 
 export interface OrderItem {

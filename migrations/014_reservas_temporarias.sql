@@ -158,6 +158,10 @@ BEGIN
   -- Todos os fluxos bloqueiam bolos em ordem crescente. O relogio e conferido depois da espera.
   PERFORM b.id FROM vendas_de_bolo.bolos b WHERE b.id IN (
     SELECT (i->>'cake_id')::integer FROM jsonb_array_elements(p_data->'items') i
+    UNION SELECT x.bolo_base_id FROM jsonb_array_elements(p_data->'items') i
+      JOIN vendas_de_bolo.bolos x ON x.id = (i->>'cake_id')::integer WHERE x.bolo_base_id IS NOT NULL
+    UNION SELECT x.cobertura_id FROM jsonb_array_elements(p_data->'items') i
+      JOIN vendas_de_bolo.bolos x ON x.id = (i->>'cake_id')::integer WHERE x.cobertura_id IS NOT NULL
     UNION SELECT bolo_id FROM vendas_de_bolo.reservas_carrinho WHERE token_hash = h
   ) ORDER BY b.id FOR UPDATE;
   moment := clock_timestamp();
@@ -168,7 +172,8 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'order', NULL, 'statusCode', 409, 'error', 'Produto sem reserva. Adicione-o novamente à sacola.');
       END IF;
       SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = hold.bolo_id;
-      IF hold.expira_em <= moment OR NOT c.ativo THEN CONTINUE; END IF;
+      IF hold.expira_em <= moment OR NOT c.ativo
+        OR COALESCE((vendas_de_bolo.cake_available(c, h)->>'stock_quantity')::integer, 0) < hold.quantidade THEN CONTINUE; END IF;
       IF hold.quantidade <> (item->>'quantity')::integer THEN
         RETURN jsonb_build_object('success', false, 'order', NULL, 'statusCode', 409, 'error', 'Quantidade diferente da reserva. Atualize a sacola.');
       END IF;
@@ -194,10 +199,23 @@ BEGIN
     END IF;
     SELECT COALESCE(sum(quantidade), 0) INTO occupied FROM vendas_de_bolo.reservas_carrinho
       WHERE bolo_id = c.id AND token_hash <> h AND expira_em > moment;
-    IF c.quantidade_disponivel - occupied < (item->>'quantity')::integer THEN
-      RETURN jsonb_build_object('success', false, 'statusCode', 409, 'error', 'Estoque insuficiente para ' || c.nome || '. Disponível: ' || greatest(0, c.quantidade_disponivel - occupied) || '.', 'cart', vendas_de_bolo.cart_snapshot(h));
+    IF COALESCE((vendas_de_bolo.cake_available(c, h)->>'stock_quantity')::integer, 0) < (item->>'quantity')::integer THEN
+      RETURN jsonb_build_object('success', false, 'statusCode', 409, 'error', 'Estoque insuficiente para ' || c.nome || '. Disponível: ' || greatest(0, (vendas_de_bolo.cake_available(c, h)->>'stock_quantity')::integer) || '.', 'cart', vendas_de_bolo.cart_snapshot(h));
     END IF;
   END LOOP;
+  IF p_operation = 'cart_set' AND EXISTS (
+    SELECT 1 FROM vendas_de_bolo.bolos component
+    WHERE component.categoria IN ('comum', 'coberturas')
+      AND COALESCE((SELECT sum((i->>'quantity')::integer) FROM jsonb_array_elements(p_data->'items') i
+        LEFT JOIN vendas_de_bolo.bolos requested ON requested.id = (i->>'cake_id')::integer
+        WHERE requested.id = component.id OR requested.bolo_base_id = component.id OR requested.cobertura_id = component.id), 0)
+      > component.quantidade_disponivel - COALESCE((SELECT sum(r.quantidade) FROM vendas_de_bolo.reservas_carrinho r
+        LEFT JOIN vendas_de_bolo.bolos held ON held.id = r.bolo_id
+        WHERE r.expira_em > moment AND r.token_hash <> h
+          AND (r.bolo_id = component.id OR held.bolo_base_id = component.id OR held.cobertura_id = component.id)), 0)
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'statusCode', 409, 'error', 'Estoque insuficiente para uma das combinações selecionadas.', 'cart', vendas_de_bolo.cart_snapshot(h));
+  END IF;
   DELETE FROM vendas_de_bolo.reservas_carrinho WHERE token_hash = h AND bolo_id NOT IN
     (SELECT (i->>'cake_id')::integer FROM jsonb_array_elements(p_data->'items') i);
   FOR item IN SELECT value FROM jsonb_array_elements(p_data->'items') LOOP

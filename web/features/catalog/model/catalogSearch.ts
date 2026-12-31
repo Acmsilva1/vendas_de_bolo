@@ -6,7 +6,9 @@ const IGNORED_TERMS = new Set(['de', 'da', 'do', 'das', 'dos', 'o', 'a', 'os', '
 const CATEGORY_SEARCH_TERMS: Record<Cake['category'], string> = {
   comum: 'bolo bolos caseiro caseiros comum sem cobertura com cobertura',
   com_cobertura: 'salgado salgados lanche lanches',
-  sobremesas: 'sobremesa sobremesas doce doces docinho docinhos'
+  sobremesas: 'sobremesa sobremesas doce doces docinho docinhos',
+  coberturas: 'cobertura coberturas brigadeiro ninho limão',
+  bolos_cobertura: 'bolo bolos cobertura brigadeiro ninho limão'
 };
 
 function normalizeText(value: string): string {

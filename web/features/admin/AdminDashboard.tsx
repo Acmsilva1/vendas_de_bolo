@@ -1,4 +1,4 @@
-import { ITEM_CATEGORIES, ITEM_CATEGORY_LABELS } from '../../../shared/categories';
+import { ADMIN_ITEM_CATEGORIES, ITEM_CATEGORY_LABELS } from '../../../shared/categories';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChangePasswordModal } from '../../components/ChangePasswordModal';
@@ -33,14 +33,6 @@ interface AdminDashboardProps {
   onNotify: (message: string, type?: 'success' | 'error') => void;
 }
 
-interface CoverageDraft {
-  id?: number;
-  name: string;
-  price: string;
-  image_url?: string;
-  image_data_url?: string;
-}
-
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   cakes,
   onRefreshCakes,
@@ -52,6 +44,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const savedTab = sessionStorage.getItem('delicias-admin-tab');
     return savedTab === 'dashboard' || savedTab === 'pedidos' || savedTab === 'historico' ? savedTab : 'estoque';
   });
+  const [selectedStockCategory, setSelectedStockCategory] = useState<'todas' | Cake['category']>('todas');
   const [orders, setOrders] = useState<Order[]>([]);
   const [todayOrders, setTodayOrders] = useState<Order[]>([]);
   const [todaySearchTerm, setTodaySearchTerm] = useState('');
@@ -76,10 +69,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [formName, setFormName] = useState('');
   const [formIngredients, setFormIngredients] = useState('');
   const [formCategory, setFormCategory] = useState<Cake['category']>('comum');
-  const [formCakeWithCoverage, setFormCakeWithCoverage] = useState(false);
-  const [formCoverageOptions, setFormCoverageOptions] = useState<CoverageDraft[]>([]);
+  const [formBaseCakeId, setFormBaseCakeId] = useState('');
+  const [formCoverageId, setFormCoverageId] = useState('');
   const [formPrice, setFormPrice] = useState('');
-  const [formStock, setFormStock] = useState('');
   const [formImageDataUrl, setFormImageDataUrl] = useState('');
   const [formError, setFormError] = useState('');
   const [isSavingCake, setIsSavingCake] = useState(false);
@@ -272,16 +264,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Salvar Bolo (Criar ou Editar)
   const handleSaveCake = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName.trim() || !formPrice) return;
+    if (!formName.trim() || !formPrice || !Number.isFinite(Number(formPrice)) || Number(formPrice) < 0) return;
 
-    if (!editingCake && !formImageDataUrl) {
-      setFormError('Selecione uma imagem para cadastrar o item.');
+    const needsImage = formCategory !== 'sobremesas' && formCategory !== 'coberturas';
+    if (!editingCake && needsImage && !formImageDataUrl) {
+      setFormError('Selecione uma foto para este item.');
       return;
     }
-
-    if (formCategory === 'comum' && formCakeWithCoverage && (!formCoverageOptions.length || formCoverageOptions.some(option => !option.name.trim() || !Number.isFinite(Number(option.price)) || Number(option.price) <= 0 || (!option.image_data_url && !option.image_url)))) {
-      setFormError('Cada cobertura precisa de nome, preço e foto.');
-      return;
+    if (formCategory === 'bolos_cobertura') {
+      const base = cakes.find(cake => cake.id === Number(formBaseCakeId) && cake.category === 'comum');
+      const coverage = cakes.find(cake => cake.id === Number(formCoverageId) && cake.category === 'coberturas');
+      if (!base || !coverage) {
+        setFormError('Selecione um bolo comum e uma cobertura cadastrada.');
+        return;
+      }
     }
 
     const payload = {
@@ -289,11 +285,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ingredients: formIngredients.split(',').map(item => item.trim()).filter(Boolean),
       category: formCategory,
       price: parseFloat(formPrice),
-      stock_quantity: parseInt(formStock || '0', 10),
-      ...(formImageDataUrl ? { image_data_url: formImageDataUrl } : {}),
-      coverage_options: formCategory === 'comum' && formCakeWithCoverage
-        ? formCoverageOptions.map(option => ({ ...option, name: option.name.trim(), price: Number(option.price) }))
-        : []
+      stock_quantity: editingCake?.stock_quantity ?? 1,
+      ...(formCategory === 'bolos_cobertura' ? { base_cake_id: Number(formBaseCakeId), coverage_id: Number(formCoverageId) } : {}),
+      ...(needsImage && formImageDataUrl ? { image_data_url: formImageDataUrl } : {})
     };
 
     setIsSavingCake(true);
@@ -323,7 +317,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setEditingCake(null);
       onRefreshCakes();
       fetchOrdersAndStats();
-      onNotify(editingCake ? 'Bolo atualizado com sucesso.' : 'Bolo cadastrado com sucesso.');
+      onNotify(editingCake ? 'Item atualizado com sucesso.' : 'Item cadastrado com sucesso.');
     } catch (err) {
       console.error('Erro ao salvar item:', err);
       setFormError(err instanceof Error ? err.message : 'Não foi possível salvar o item.');
@@ -359,10 +353,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setFormName('');
     setFormIngredients('');
     setFormCategory('comum');
-    setFormCakeWithCoverage(false);
-    setFormCoverageOptions([]);
-    setFormPrice('20');
-    setFormStock('5');
+    setFormBaseCakeId('');
+    setFormCoverageId('');
+    setFormPrice('');
     setFormImageDataUrl('');
     setFormError('');
     setIsCakeModalOpen(true);
@@ -373,30 +366,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setFormName(cake.name);
     setFormIngredients(cake.ingredients.join(', '));
     setFormCategory(cake.category);
-    setFormCakeWithCoverage(Boolean(cake.coverage_options?.length));
-    setFormCoverageOptions((cake.coverage_options || []).map(option => ({ ...option, price: String(option.price) })));
+    setFormBaseCakeId(cake.base_cake_id ? String(cake.base_cake_id) : '');
+    setFormCoverageId(cake.coverage_id ? String(cake.coverage_id) : '');
     setFormPrice(cake.price.toString());
-    setFormStock(cake.stock_quantity.toString());
     setFormImageDataUrl('');
     setFormError('');
     setIsCakeModalOpen(true);
   };
 
-  const handleCoverageImageChange = (index: number, file?: File) => {
-    if (!file) return;
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 3 * 1024 * 1024) {
-      setFormError('A foto da cobertura deve ser PNG, JPG ou WebP e ter até 3 MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => setFormCoverageOptions(current => current.map((option, optionIndex) => optionIndex === index
-      ? { ...option, image_data_url: String(reader.result || ''), image_url: undefined }
-      : option));
-    reader.onerror = () => setFormError('Não foi possível ler a foto da cobertura.');
-    reader.readAsDataURL(file);
-  };
-
-  const addCoverageOption = () => setFormCoverageOptions(current => [...current, { name: '', price: '30' }]);
+  const formNeedsImage = formCategory !== 'sobremesas' && formCategory !== 'coberturas';
 
   return (
     <div className="admin-dashboard py-4 px-3 sm:py-8 sm:px-6 lg:px-8 max-w-7xl mx-auto font-sans">
@@ -643,11 +621,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* ABA 1: CONTROLE DE ESTOQUE */}
       {activeTab === 'estoque' && (
         <div className="bg-white rounded-2xl border border-violet-100 overflow-hidden shadow-sm">
+          <nav aria-label="Filtrar itens por categoria" className="sticky top-0 z-10 border-b border-violet-100 bg-white/95 px-3 py-2 backdrop-blur-sm sm:px-4">
+            <div className="flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <button
+                type="button"
+                aria-pressed={selectedStockCategory === 'todas'}
+                onClick={() => setSelectedStockCategory('todas')}
+                className={`min-h-9 shrink-0 rounded-full border px-3 text-xs font-semibold transition-colors ${selectedStockCategory === 'todas' ? 'border-pink-600 bg-pink-600 text-white shadow-sm' : 'border-violet-200 bg-white text-slate-700 hover:border-pink-300 hover:bg-pink-50'}`}
+              >
+                Todas <span className={selectedStockCategory === 'todas' ? 'text-pink-100' : 'text-slate-500'}>{cakes.length}</span>
+              </button>
+              {ADMIN_ITEM_CATEGORIES.map(category => {
+                const count = cakes.filter(cake => cake.category === category.id).length;
+                return (
+                  <button
+                    key={category.id}
+                    type="button"
+                    aria-pressed={selectedStockCategory === category.id}
+                    onClick={() => setSelectedStockCategory(category.id)}
+                    className={`min-h-9 shrink-0 rounded-full border px-3 text-xs font-semibold transition-colors ${selectedStockCategory === category.id ? 'border-pink-600 bg-pink-600 text-white shadow-sm' : 'border-violet-200 bg-white text-slate-700 hover:border-pink-300 hover:bg-pink-50'}`}
+                  >
+                    {category.label} <span className={selectedStockCategory === category.id ? 'text-pink-100' : 'text-slate-500'}>{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
           <div className="mobile-stock-table overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm text-slate-700">
               <thead className="bg-rose-50/70 border-b border-violet-100 text-[11px] uppercase tracking-wider text-slate-600 font-semibold">
                 <tr>
-                  <th className="py-3.5 px-4">Bolo / Sabor</th>
+                  <th className="py-3.5 px-4">Item</th>
                   <th className="py-3.5 px-4">Categoria</th>
                   <th className="py-3.5 px-4">Preço</th>
                   <th className="py-3.5 px-4 text-center">Estoque disponível</th>
@@ -655,7 +659,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-800">
-                {ITEM_CATEGORIES.map(({ id: category }) => (
+                {ADMIN_ITEM_CATEGORIES.map(({ id: category }) => selectedStockCategory !== 'todas' && selectedStockCategory !== category ? null : (
                   <React.Fragment key={category}>
                     <tr className="bg-violet-50/70">
                       <th colSpan={5} className="px-4 py-2.5 text-left text-xs font-bold uppercase tracking-wider text-violet-800">
@@ -1052,149 +1056,114 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <form onSubmit={handleSaveCake} className="cake-editor-form min-h-0 overflow-y-auto space-y-3 p-4">
                 <div>
-                  <label htmlFor="cake-item-name" className="block text-xs text-slate-700 mb-1">Nome do item *</label>
+                  <label htmlFor="cake-item-category" className="block text-xs font-semibold text-slate-700 mb-1">Tipo de item *</label>
+                  <select
+                    id="cake-item-category"
+                    value={formCategory}
+                    onChange={e => setFormCategory(e.target.value as Cake['category'])}
+                    className="min-h-11 w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-sm focus:outline-none focus:border-pink-400"
+                  >
+                    {ADMIN_ITEM_CATEGORIES.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {formCategory === 'coberturas'
+                      ? 'Cadastre o nome, os ingredientes e o valor unitário. A cobertura ficará apenas no painel admin por enquanto.'
+                      : formCategory === 'bolos_cobertura'
+                        ? 'Monte uma combinação entre um bolo e uma cobertura já cadastrados. Ela só aparece no cardápio quando os dois têm estoque.'
+                      : formCategory === 'sobremesas'
+                        ? 'Sobremesas usam nome, ingredientes e valor unitário; não precisam de foto.'
+                        : 'Este item terá nome, ingredientes, valor unitário e foto.'}
+                  </p>
+                </div>
+
+                {formCategory === 'bolos_cobertura' && (
+                  <div className="grid gap-3 rounded-xl border border-pink-100 bg-rose-50/50 p-3">
+                    <div>
+                      <label htmlFor="cake-combo-base" className="mb-1 block text-xs font-semibold text-slate-700">Bolo base *</label>
+                      <select id="cake-combo-base" required value={formBaseCakeId} onChange={event => setFormBaseCakeId(event.target.value)} className="min-h-11 w-full rounded-xl border border-violet-200 bg-white px-3 text-sm text-slate-900">
+                        <option value="">Selecione um bolo</option>
+                        {cakes.filter(cake => cake.category === 'comum').map(cake => <option key={cake.id} value={cake.id}>{cake.name}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="cake-combo-coverage" className="mb-1 block text-xs font-semibold text-slate-700">Cobertura *</label>
+                      <select id="cake-combo-coverage" required value={formCoverageId} onChange={event => setFormCoverageId(event.target.value)} className="min-h-11 w-full rounded-xl border border-violet-200 bg-white px-3 text-sm text-slate-900">
+                        <option value="">Selecione uma cobertura</option>
+                        {cakes.filter(cake => cake.category === 'coberturas').map(cake => <option key={cake.id} value={cake.id}>{cake.name} · {cake.stock_quantity > 0 ? `${cake.stock_quantity} disp.` : 'sem estoque hoje'}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="cake-item-name" className="block text-xs text-slate-700 mb-1">{formCategory === 'coberturas' ? 'Nome da cobertura *' : formCategory === 'bolos_cobertura' ? 'Nome da combinação *' : 'Nome do item *'}</label>
                   <input
                     id="cake-item-name"
                     type="text"
                     required
                     value={formName}
                     onChange={e => setFormName(e.target.value)}
-                    placeholder="Ex: Bolo de cenoura, ganache ou pudim"
-                    className="w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-xs focus:outline-none focus:border-pink-400"
+                    placeholder={formCategory === 'coberturas' ? 'Ex: Brigadeiro, ninho ou limão' : formCategory === 'bolos_cobertura' ? 'Ex: Bolo de chocolate com cobertura de brigadeiro' : 'Ex: Bolo de cenoura, empadão ou pudim'}
+                    className="min-h-11 w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-sm focus:outline-none focus:border-pink-400"
                   />
                 </div>
 
-                <div>
+                {formCategory !== 'bolos_cobertura' && <div>
                   <label htmlFor="cake-item-ingredients" className="block text-xs text-slate-700 mb-1">Ingredientes</label>
                   <input
                     id="cake-item-ingredients"
                     type="text"
                     value={formIngredients}
                     onChange={e => setFormIngredients(e.target.value)}
-                    placeholder="Ex: farinha, ovos, açúcar, leite"
-                    className="w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-xs focus:outline-none focus:border-pink-400"
+                    placeholder={formCategory === 'coberturas' ? 'Ex: leite condensado, chocolate e manteiga' : 'Ex: farinha, ovos, açúcar, leite'}
+                    className="min-h-11 w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-sm focus:outline-none focus:border-pink-400"
                   />
                   <p className="mt-1 text-[10px] text-slate-500">Separe os ingredientes por vírgula.</p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="col-span-2">
-                    <label htmlFor="cake-item-category" className="block text-xs text-slate-700 mb-1">Categoria</label>
-                    <select
-                      id="cake-item-category"
-                      value={formCategory}
-                      onChange={e => {
-                        const category = e.target.value as Cake['category'];
-                        setFormCategory(category);
-                        if (category !== 'comum') setFormCakeWithCoverage(false);
-                      }}
-                      className="w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-xs focus:outline-none focus:border-pink-400"
-                    >
-                      {ITEM_CATEGORIES.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}
-                    </select>
-                    {formCategory !== 'comum' && (
-                      <p className="mt-1 text-[11px] text-slate-500">
-                        {formCategory === 'com_cobertura' ? 'Salgados e itens salgados vendidos separadamente.' : 'Doces e sobremesas vendidos separadamente.'}
-                      </p>
-                    )}
-                    {formCategory === 'comum' && (
-                      <div className="mt-3 rounded-xl border border-pink-100 bg-rose-50/50 p-3">
-                        <span className="block text-xs font-semibold text-slate-800">Tipo do item</span>
-                        <div className="mt-2 grid grid-cols-2 gap-2">
-                          <button type="button" aria-pressed={!formCakeWithCoverage} onClick={() => setFormCakeWithCoverage(false)} className={`min-h-10 rounded-lg border px-2 text-xs font-semibold ${!formCakeWithCoverage ? 'border-pink-600 bg-white text-pink-800 shadow-sm' : 'border-violet-200 bg-white/70 text-slate-600'}`}>Bolo comum</button>
-                          <button type="button" aria-pressed={formCakeWithCoverage} onClick={() => setFormCakeWithCoverage(true)} className={`min-h-10 rounded-lg border px-2 text-xs font-semibold ${formCakeWithCoverage ? 'border-pink-600 bg-white text-pink-800 shadow-sm' : 'border-violet-200 bg-white/70 text-slate-600'}`}>Bolo com cobertura</button>
-                        </div>
-                        <p className="mt-2 text-[10px] leading-relaxed text-slate-600">O preço comum fica no campo abaixo. Cada cobertura pode ter seu próprio preço final e foto.</p>
-                      </div>
-                    )}
-                    {formCategory === 'comum' && formCakeWithCoverage && (
-                      <div className="mt-3 space-y-2 rounded-xl border border-pink-100 bg-white p-3">
-                        <div>
-                          <h3 className="text-xs font-bold text-pink-900">Opções de cobertura</h3>
-                          <p className="mt-0.5 text-[10px] text-slate-600">O ID de cada opção será atribuído ao salvar e ligará seleção, imagem e preço.</p>
-                        </div>
-                        {formCoverageOptions.map((option, index) => (
-                          <div key={option.id ?? `new-${index}`} className="rounded-lg border border-violet-100 bg-violet-50/50 p-2.5">
-                            <div className="mb-2 flex items-center justify-between">
-                              <span className="text-[11px] font-bold text-slate-700">Cobertura {index + 1}{option.id ? ` · ID ${option.id}` : ''}</span>
-                              <button type="button" onClick={() => setFormCoverageOptions(current => current.filter((_, optionIndex) => optionIndex !== index))} className="min-h-7 px-2 text-[10px] font-semibold text-rose-700 hover:bg-rose-50">Remover</button>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              <label className="text-[10px] text-slate-600">Nome
-                                <input value={option.name} onChange={event => setFormCoverageOptions(current => current.map((item, optionIndex) => optionIndex === index ? { ...item, name: event.target.value } : item))} placeholder="Brigadeiro" className="mt-1 min-h-9 w-full rounded-lg border border-violet-200 bg-white px-2 text-xs text-slate-900" />
-                              </label>
-                              <label className="text-[10px] text-slate-600">Preço final (R$)
-                                <input type="number" min="0.01" step="0.50" value={option.price} onChange={event => setFormCoverageOptions(current => current.map((item, optionIndex) => optionIndex === index ? { ...item, price: event.target.value } : item))} placeholder="30,00" className="mt-1 min-h-9 w-full rounded-lg border border-violet-200 bg-white px-2 text-xs text-slate-900" />
-                              </label>
-                            </div>
-                            <label className="mt-2 flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-pink-200 bg-white px-2 py-1.5 text-[10px] font-medium text-pink-800 hover:bg-pink-50">
-                              <ImagePlus className="h-4 w-4 shrink-0" />
-                              {option.image_data_url || option.image_url ? 'Trocar foto da cobertura' : 'Escolher foto da cobertura'}
-                              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => handleCoverageImageChange(index, event.target.files?.[0])} className="sr-only" />
-                            </label>
-                            {(option.image_data_url || option.image_url) && <img src={option.image_data_url || option.image_url} alt={`Prévia da cobertura ${option.name || index + 1}`} className="mt-2 h-16 w-full rounded-lg object-cover" />}
-                          </div>
-                        ))}
-                        <button type="button" disabled={formCoverageOptions.length >= 4} onClick={addCoverageOption} className="min-h-9 w-full rounded-lg border border-pink-200 bg-pink-50 text-xs font-semibold text-pink-800 hover:bg-pink-100 disabled:opacity-50">{formCoverageOptions.length >= 4 ? 'Limite de quatro coberturas' : '+ Adicionar cobertura'}</button>
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="cake-item-price" className="block text-xs text-slate-700 mb-1">Preço (R$) *</label>
-                    <input
-                      id="cake-item-price"
-                      type="number"
-                      step="0.50"
-                      min="0"
-                      required
-                      value={formPrice}
-                      onChange={e => setFormPrice(e.target.value)}
-                      placeholder="45.00"
-                      className="w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-xs focus:outline-none focus:border-pink-400"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="cake-item-stock" className="block text-xs text-slate-700 mb-1">Estoque (un.) *</label>
-                    <input
-                      id="cake-item-stock"
-                      type="number"
-                      min="0"
-                      required
-                      value={formStock}
-                      onChange={e => setFormStock(e.target.value)}
-                      placeholder="5"
-                      className="w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-xs focus:outline-none focus:border-pink-400"
-                    />
-                  </div>
-                </div>
+                </div>}
 
                 <div>
-                  <label className="block text-xs text-slate-700 mb-1">
-                    Foto do item {editingCake ? '(opcional para manter a atual)' : '*'}
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-pink-300 bg-pink-50/70 p-3 transition-colors hover:bg-pink-100/70">
-                    <ImagePlus className="h-6 w-6 flex-shrink-0 text-pink-600" />
-                    <span className="min-w-0 text-xs text-slate-700">
-                      {formImageDataUrl ? 'Imagem selecionada — clique para trocar' : 'Escolher foto do dispositivo'}
-                      <span className="mt-0.5 block text-[10px] text-slate-500">PNG, JPG ou WebP • máximo 3 MB</span>
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      required={!editingCake}
-                      onChange={event => handleImageChange(event.target.files?.[0])}
-                      className="sr-only"
-                    />
-                  </label>
-                  {(formImageDataUrl || editingCake?.image_url) && (
-                    <img
-                      src={formImageDataUrl || editingCake?.image_url || '/assets/cake-card.svg'}
-                      alt="Prévia do item"
-                      className="mt-2 h-20 w-full rounded-xl border border-violet-200 object-cover"
-                    />
-                  )}
+                  <label htmlFor="cake-item-price" className="block text-xs text-slate-700 mb-1">Valor unitário (R$) *</label>
+                  <input
+                    id="cake-item-price"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={formPrice}
+                    onChange={e => setFormPrice(e.target.value)}
+                    placeholder="Ex: 30,00"
+                    className="min-h-11 w-full px-3 py-2 rounded-xl bg-violet-50 border border-violet-200 text-slate-900 text-sm focus:outline-none focus:border-pink-400"
+                  />
                 </div>
+
+                {formNeedsImage && (
+                  <div>
+                    <label className="block text-xs text-slate-700 mb-1">
+                      Foto do item {editingCake ? '(opcional para manter a atual)' : '*'}
+                    </label>
+                    <label className="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-pink-300 bg-pink-50/70 p-3 transition-colors hover:bg-pink-100/70">
+                      <ImagePlus className="h-6 w-6 flex-shrink-0 text-pink-600" />
+                      <span className="min-w-0 text-xs text-slate-700">
+                        {formImageDataUrl ? 'Imagem selecionada — clique para trocar' : 'Escolher foto do dispositivo'}
+                        <span className="mt-0.5 block text-[10px] text-slate-500">PNG, JPG ou WebP • máximo 3 MB</span>
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        required={!editingCake && formNeedsImage}
+                        onChange={event => handleImageChange(event.target.files?.[0])}
+                        className="sr-only"
+                      />
+                    </label>
+                    {(formImageDataUrl || editingCake?.image_url) && (
+                      <img
+                        src={formImageDataUrl || editingCake?.image_url || '/assets/cake-card.svg'}
+                        alt="Prévia do item"
+                        className="mt-2 h-20 w-full rounded-xl border border-violet-200 object-cover"
+                      />
+                    )}
+                  </div>
+                )}
 
                 {formError && (
                   <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">

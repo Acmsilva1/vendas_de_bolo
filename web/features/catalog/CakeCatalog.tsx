@@ -42,7 +42,8 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
 
   const openCoverageDialog = (cake: CakeType) => {
     setCoverageDialogCake(cake);
-    setPendingCoverageId(selectedCoverages[cake.id]?.id ?? cake.coverage_options?.[0]?.id ?? null);
+    const selected = selectedCoverages[cake.id];
+    setPendingCoverageId(cake.coverage_options?.some(option => option.id === selected?.id) ? selected.id : cake.coverage_options?.[0]?.id ?? null);
   };
 
   const confirmCoverage = () => {
@@ -61,10 +62,11 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
   const confirmAddToCart = async () => {
     if (!pendingAdd) return;
     const added = await onAddToCart(pendingAdd.cake, pendingAdd.quantity);
-    if (added && pendingAdd.cake.selected_coverage) {
+    if (added && pendingAdd.cake.category === 'bolos_cobertura') {
+      const baseCakeId = pendingAdd.cake.base_cake_id ?? pendingAdd.cake.id;
       setSelectedCoverages(current => {
         const next = { ...current };
-        delete next[pendingAdd.cake.id];
+        delete next[baseCakeId];
         return next;
       });
     }
@@ -178,10 +180,12 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
         ) : (
         <AnimatePresence>
           {filteredCakes.map(cake => {
-            const currentQty = getQty(cake.id);
-            const isOutOfStock = cake.stock_quantity <= 0;
-            const isLowStock = cake.stock_quantity > 0 && cake.stock_quantity <= 2;
-            const selectedCoverage = selectedCoverages[cake.id];
+            const savedSelection = selectedCoverages[cake.id];
+            const selectedCoverage = savedSelection && cake.coverage_options?.some(option => option.id === savedSelection.id) ? savedSelection : undefined;
+            const displayStock = selectedCoverage?.stock_quantity ?? cake.stock_quantity;
+            const currentQty = Math.min(getQty(cake.id), Math.max(displayStock, 1));
+            const isOutOfStock = displayStock <= 0;
+            const isLowStock = displayStock > 0 && displayStock <= 2;
             return (
               <motion.div
                 key={cake.id}
@@ -196,15 +200,15 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                 <div className="mobile-cake-image relative h-[4.5rem] w-[4.5rem] flex-shrink-0 overflow-hidden rounded-lg bg-rose-50 sm:h-20 sm:w-20">
                   <img
                     src={selectedCoverage?.image_url || cake.image_url || '/assets/cake-card.svg'}
-                    alt={selectedCoverage ? `${cake.name} com cobertura de ${selectedCoverage.name}` : cake.name}
+                    alt={selectedCoverage?.name || cake.name}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     referrerPolicy="no-referrer"
                     loading="lazy"
                     decoding="async"
                   />
                   {selectedCoverage && (
-                    <span className="absolute left-1 top-1 max-w-[calc(100%-0.5rem)] truncate rounded-full border border-white/60 bg-white/95 px-1.5 py-0.5 text-[8px] font-bold text-pink-800 shadow-sm">
-                      {selectedCoverage.name}
+                      <span className="absolute left-1 top-1 max-w-[calc(100%-0.5rem)] truncate rounded-full border border-white/60 bg-white/95 px-1.5 py-0.5 text-[8px] font-bold text-pink-800 shadow-sm">
+                      Cobertura selecionada
                     </span>
                   )}
 
@@ -216,11 +220,11 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                       </span>
                     ) : isLowStock ? (
                       <span className="flex items-center justify-center rounded-md border border-pink-400/80 bg-pink-100/95 px-1 py-0.5 text-[8px] font-bold text-pink-800 shadow-sm">
-                        <AlertTriangle className="mr-0.5 h-2.5 w-2.5" /><span>Restam {cake.stock_quantity}</span>
+                        <AlertTriangle className="mr-0.5 h-2.5 w-2.5" /><span>Restam {displayStock}</span>
                       </span>
                     ) : (
                       <span className="flex items-center justify-center rounded-md border border-emerald-200 bg-emerald-50/95 px-1 py-0.5 text-[8px] font-semibold text-emerald-700 shadow-sm">
-                        <CheckCircle2 className="mr-0.5 h-2.5 w-2.5" /><span>{cake.stock_quantity} disp.</span>
+                        <CheckCircle2 className="mr-0.5 h-2.5 w-2.5" /><span>{displayStock} disp.</span>
                       </span>
                     )}
                   </div>
@@ -229,21 +233,21 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                 {/* Conteúdo e Informações */}
                 <div className="flex min-w-0 flex-1 flex-col justify-between">
                   <div className="min-w-0">
-                    <h3 className="line-clamp-1 break-words text-sm font-semibold leading-tight text-slate-900 sm:text-[15px]">
-                      {cake.name}
+                    <h3 className="line-clamp-2 break-words text-base font-semibold leading-tight text-slate-900">
+                      {selectedCoverage?.name || cake.name}
                     </h3>
-                    <p aria-label={`Ingredientes de ${cake.name}`} className="mt-1 line-clamp-2 break-words text-[10px] leading-snug text-slate-600 sm:text-[11px]">
-                      {cake.ingredients.length > 0 ? cake.ingredients.join(', ') : 'Ingredientes ainda não informados.'}
+                    <p aria-label={`Ingredientes de ${selectedCoverage?.name || cake.name}`} className="mt-1 line-clamp-2 break-words text-xs leading-snug text-slate-600">
+                      {(selectedCoverage?.ingredients || cake.ingredients).length > 0 ? (selectedCoverage?.ingredients || cake.ingredients).join(', ') : 'Ingredientes ainda não informados.'}
                     </p>
                     {cake.category === 'comum' && Boolean(cake.coverage_options?.length) && (
                       <button
                         type="button"
                         onClick={() => openCoverageDialog(cake)}
-                        className="mt-1 inline-flex min-h-7 w-full items-center justify-center gap-1 rounded-lg border border-pink-200 bg-pink-50 px-2 py-1 text-[10px] font-semibold text-pink-800 transition-colors hover:bg-pink-100 sm:text-xs"
+                        className="mt-1 inline-flex min-h-8 w-full items-center justify-center gap-1 rounded-lg border border-pink-200 bg-pink-50 px-2 py-1 text-xs font-semibold text-pink-800 transition-colors hover:bg-pink-100"
                         aria-label={selectedCoverage ? `Trocar cobertura de ${cake.name}, atual ${selectedCoverage.name}` : `Escolher cobertura para ${cake.name}`}
                       >
                         <Sparkles className="h-3 w-3" aria-hidden="true" />
-                        {selectedCoverage ? `Cobertura: ${selectedCoverage.name} · Trocar` : 'Adicionar cobertura'}
+                        {selectedCoverage ? `Combinação: trocar` : 'Adicionar cobertura'}
                       </button>
                     )}
                   </div>
@@ -251,7 +255,7 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                   <div className="mt-1.5 border-t border-violet-100 pt-1.5">
                     <div className="mb-1 flex flex-row items-baseline justify-between gap-1">
                       <span className="sr-only">Preço unitário:</span>
-                      <span className="whitespace-nowrap font-serif text-sm font-bold text-pink-600 sm:text-base">
+                      <span className="whitespace-nowrap font-serif text-base font-bold text-pink-600 sm:text-lg">
                         R$ {(selectedCoverage?.price ?? cake.price).toFixed(2).replace('.', ',')}
                       </span>
                     </div>
@@ -267,8 +271,8 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                         <div className="catalog-quantity-picker flex h-9 w-[4.5rem] shrink-0 items-center justify-between rounded-lg border border-violet-200 bg-violet-50 p-0.5 sm:w-24">
                           <button
                             type="button"
-                            onClick={() => handleQtyChange(cake.id, -1, cake.stock_quantity)}
-                            aria-label={`Diminuir quantidade de ${cake.name}`}
+                            onClick={() => handleQtyChange(cake.id, -1, displayStock)}
+                            aria-label={`Diminuir quantidade de ${selectedCoverage?.name || cake.name}`}
                             className="flex min-h-8 w-6 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-violet-100 hover:text-slate-900 disabled:opacity-30 sm:w-8"
                             disabled={currentQty <= 1}
                           >
@@ -279,10 +283,10 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                           </span>
                           <button
                             type="button"
-                            onClick={() => handleQtyChange(cake.id, 1, cake.stock_quantity)}
-                            aria-label={`Aumentar quantidade de ${cake.name}`}
+                            onClick={() => handleQtyChange(cake.id, 1, displayStock)}
+                            aria-label={`Aumentar quantidade de ${selectedCoverage?.name || cake.name}`}
                             className="flex min-h-8 w-6 shrink-0 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-violet-100 hover:text-slate-900 disabled:opacity-30 sm:w-8"
-                            disabled={currentQty >= cake.stock_quantity}
+                            disabled={currentQty >= displayStock}
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -292,13 +296,27 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                         <button
                           type="button"
                           id={`btn-add-cake-${cake.id}`}
-                          aria-label={`Confirmar adição de ${cake.name} ao carrinho`}
-                          onClick={() => setPendingAdd({ cake: { ...cake, price: selectedCoverage?.price ?? cake.price, ...(selectedCoverage ? { selected_coverage: selectedCoverage, image_url: selectedCoverage.image_url } : {}) }, quantity: currentQty })}
+                          aria-label={`Confirmar adição de ${selectedCoverage?.name || cake.name} ao carrinho`}
+                          onClick={() => {
+                            const item = selectedCoverage ? {
+                              ...cake,
+                              id: selectedCoverage.id,
+                              name: selectedCoverage.name,
+                              ingredients: selectedCoverage.ingredients || cake.ingredients,
+                              category: 'bolos_cobertura' as const,
+                              price: selectedCoverage.price,
+                              stock_quantity: selectedCoverage.stock_quantity ?? cake.stock_quantity,
+                              image_url: selectedCoverage.image_url,
+                              base_cake_id: cake.id,
+                              coverage_id: selectedCoverage.coverage_id
+                            } : cake;
+                            setPendingAdd({ cake: item, quantity: currentQty });
+                          }}
                           disabled={reservationBusy}
                           className="flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-pink-600 px-2 py-1 text-[10px] font-semibold text-white shadow-sm transition-all hover:bg-pink-500 active:scale-98 sm:text-xs"
                         >
                           <ShoppingBag className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-                          <span className="truncate">{pendingReservationId === cake.id ? 'Reservando...' : 'Adicionar'}</span>
+                          <span className="truncate">{pendingReservationId === (selectedCoverage?.id ?? cake.id) ? 'Reservando...' : 'Adicionar'}</span>
                         </button>
                       </div>
                     )}
@@ -363,16 +381,16 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
               className="w-full max-w-sm rounded-2xl border border-pink-100 bg-white p-4 shadow-2xl"
               initial={{ opacity: 0, y: 12, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8 }}
             >
-              <h2 id="coverage-dialog-title" className="font-serif text-lg font-bold text-pink-900">Qual cobertura deseja?</h2>
-              <p className="mt-1 text-sm text-slate-600">Escolha para o {coverageDialogCake.name}. Você poderá confirmar a adição à sacola depois.</p>
-              <div className="mt-4 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Cobertura do bolo">
+              <h2 id="coverage-dialog-title" className="font-serif text-lg font-bold text-pink-900">Qual combinação deseja?</h2>
+              <p className="mt-1 text-sm text-slate-600">Escolha uma combinação disponível para o {coverageDialogCake.name}. Você confirma a adição à sacola depois.</p>
+              <div className="mt-4 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Combinações com cobertura">
                 {coverageDialogCake.coverage_options?.map(option => (
                   <button
                     key={option.id} type="button" role="radio" aria-checked={pendingCoverageId === option.id}
                     onClick={() => setPendingCoverageId(option.id)}
                     className={`overflow-hidden rounded-xl border text-left transition-colors ${pendingCoverageId === option.id ? 'border-pink-600 ring-2 ring-pink-200' : 'border-violet-100 hover:border-pink-300'}`}
                   >
-                    <img src={option.image_url} alt="" className="h-20 w-full object-cover" />
+                    <img src={option.image_url || '/assets/cake-card.svg'} alt="" className="h-20 w-full object-cover" />
                     <span className="block px-2 pt-2 text-sm font-semibold text-slate-800">{option.name}</span>
                     <span className="block px-2 pb-2 text-xs font-bold text-pink-700">R$ {option.price.toFixed(2).replace('.', ',')}</span>
                   </button>

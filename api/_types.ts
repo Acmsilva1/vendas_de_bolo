@@ -11,6 +11,8 @@ export interface Cake {
   is_active: boolean;
   created_at?: string;
   updated_at?: string;
+  base_cake_id?: number | null;
+  coverage_id?: number | null;
 }
 
 export interface OrderItem {
