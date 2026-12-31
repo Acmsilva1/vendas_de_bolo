@@ -1,5 +1,6 @@
 import { ITEM_CATEGORIES } from '../../../shared/categories';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { playBellClick, prepareSound } from '../../lib/soundEffects';
 import { motion, AnimatePresence } from 'motion/react';
 import { Cake as CakeType, CakeCoverageOption, CartItem } from '../../types';
 import { filterCatalogItems } from './model/catalogSearch';
@@ -29,6 +30,7 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
   const [coverageDialogCake, setCoverageDialogCake] = useState<CakeType | null>(null);
   const [pendingCoverageId, setPendingCoverageId] = useState<number | null>(null);
   const [pendingAdd, setPendingAdd] = useState<{ cake: CakeType; quantity: number } | null>(null);
+  const coverageSoundPlayed = useRef(false);
 
   const categories = ITEM_CATEGORIES;
 
@@ -38,11 +40,13 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
     const current = selectedQuantities[cakeId] || 1;
     const next = Math.max(1, Math.min(maxStock, current + delta));
     setSelectedQuantities(prev => ({ ...prev, [cakeId]: next }));
+    if (next > current) playBellClick();
   };
 
   const getQty = (cakeId: number) => selectedQuantities[cakeId] || 1;
 
   const openCoverageDialog = (cake: CakeType) => {
+    coverageSoundPlayed.current = false;
     setCoverageDialogCake(cake);
     const selected = selectedCoverages[cake.id];
     setPendingCoverageId(cake.coverage_options?.some(option => option.id === selected?.id) ? selected.id : cake.coverage_options?.[0]?.id ?? null);
@@ -59,11 +63,14 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
     if (!coverage) return;
     setSelectedCoverages(current => ({ ...current, [coverageDialogCake.id]: coverage }));
     setCoverageDialogCake(null);
+    if (!coverageSoundPlayed.current) playBellClick();
   };
 
   const confirmAddToCart = async () => {
     if (!pendingAdd) return;
+    prepareSound();
     const added = await onAddToCart(pendingAdd.cake, pendingAdd.quantity);
+    if (added) playBellClick();
     if (added && pendingAdd.cake.category === 'bolos_cobertura') {
       const baseCakeId = pendingAdd.cake.base_cake_id ?? pendingAdd.cake.id;
       setSelectedCoverages(current => {
@@ -385,7 +392,7 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                 {coverageDialogCake.coverage_options?.map(option => (
                   <button
                     key={option.id} type="button" role="radio" aria-checked={pendingCoverageId === option.id}
-                    onClick={() => setPendingCoverageId(option.id)}
+                    onClick={() => { setPendingCoverageId(option.id); coverageSoundPlayed.current = true; playBellClick(); }}
                     className={`overflow-hidden rounded-xl border text-left transition-colors ${pendingCoverageId === option.id ? 'border-pink-600 ring-2 ring-pink-200' : 'border-violet-100 hover:border-pink-300'}`}
                   >
                     <span className="relative block overflow-hidden">

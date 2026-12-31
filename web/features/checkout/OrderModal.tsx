@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { playBellClick, playOrderSuccess, prepareSound } from '../../lib/soundEffects';
 import { motion, AnimatePresence } from 'motion/react';
 import { CartItem, Order } from '../../types';
 import { reservationClock } from '../../reservations';
 import { CatalogImage } from '../catalog/CatalogImage';
+import { OrderReceiptReveal } from './OrderReceiptReveal';
 import { pendingOrderKey, clearPendingOrder } from '../../orderRequest';
 import { createOrderPdf, loadOrderPdfLogo } from '../../orderPdf';
 import { X, Send, ShoppingCart, Trash2, CheckCircle, MapPin, Phone, User, FileText, Download, CreditCard, Copy, Minus, Plus, ArrowLeft, Check, QrCode, PackageCheck, ShieldCheck } from 'lucide-react';
@@ -194,6 +196,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
       return;
     }
 
+    prepareSound();
     setIsLoading(true);
 
     try {
@@ -238,6 +241,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
       setPixCopyFailed(false);
       setSubmittedOrder(data.order);
       const confirmedOrder: Order = data.order;
+      playOrderSuccess();
       if (autoDownloadedOrderRef.current !== confirmedOrder.id) {
         autoDownloadedOrderRef.current = confirmedOrder.id;
         try {
@@ -343,6 +347,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
         <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:p-5">
           {/* Tela de sucesso da reserva */}
           {submittedOrder ? (
+            <OrderReceiptReveal key={submittedOrder.id}>
             <div className="space-y-4 text-left">
               <section className="rounded-2xl border border-pink-100 bg-gradient-to-br from-pink-50 via-white to-violet-50 px-4 py-5 text-center sm:px-6">
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-pink-200 bg-white text-pink-600 shadow-sm ring-4 ring-pink-100/70">
@@ -507,6 +512,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 Baixar comprovante
               </button>
             </div>
+            </OrderReceiptReveal>
           ) : (
             /* Formulário de Pedido */
             <form
@@ -565,7 +571,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                                 <span className="min-w-5 text-center text-xs font-bold tabular-nums">{item.quantity}</span>
                                 <button
                                   type="button"
-                                  onClick={() => onUpdateQuantity(item.cake.id, item.quantity + 1)}
+                                  onClick={() => { onUpdateQuantity(item.cake.id, item.quantity + 1); playBellClick(); }}
                                   disabled={item.quantity >= item.cake.stock_quantity || item.status === 'expired' || reservationBusy || isLoading}
                                   aria-label={'Aumentar quantidade de ' + item.cake.name}
                                   className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg text-slate-700 disabled:opacity-40"
