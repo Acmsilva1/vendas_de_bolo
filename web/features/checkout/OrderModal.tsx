@@ -532,6 +532,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         <div key={item.cake.id} className={'flex items-start gap-2.5 rounded-xl border p-2 sm:p-3 ' + (item.status === 'expired' ? 'bg-red-50 border-red-200' : 'bg-violet-50/60 border-violet-200/60')}>
                           <CatalogImage
                             src={item.cake.image_url}
+                            category={item.cake.category}
                             alt=""
                             className="h-12 w-12 sm:h-14 sm:w-14 rounded-lg object-cover shrink-0"
                             referrerPolicy="no-referrer"

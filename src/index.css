@@ -362,3 +362,33 @@ select,
 @media (min-width: 1800px) {
   .catalog-shell .catalog-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+.product-image-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: linear-gradient(135deg, #fff1f2 0%, #fce7f3 55%, #f3e8ff 100%);
+  container-type: size;
+  user-select: none;
+}
+
+.product-image-placeholder-emoji {
+  display: inline-block;
+  font-size: 2rem;
+  font-size: clamp(1.5rem, 48cqmin, 3rem);
+  line-height: 1;
+  animation: product-image-float 3.2s ease-in-out infinite;
+}
+
+@keyframes product-image-float {
+  0%, 100% { transform: translateY(1px) rotate(-3deg) scale(1); }
+  50% { transform: translateY(-3px) rotate(3deg) scale(1.04); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .product-image-placeholder-emoji {
+    animation: none;
+    transform: none;
+  }
+}

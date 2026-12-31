@@ -201,6 +201,7 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                 <div className="mobile-cake-image relative h-[4.5rem] w-[4.5rem] flex-shrink-0 overflow-hidden rounded-lg bg-rose-50 sm:h-20 sm:w-20">
                   <CatalogImage
                     src={selectedCoverage?.image_url || cake.image_url}
+                    category={selectedCoverage ? 'bolos_cobertura' : cake.category}
                     alt={selectedCoverage?.name || cake.name}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     referrerPolicy="no-referrer"
@@ -391,7 +392,7 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                     onClick={() => setPendingCoverageId(option.id)}
                     className={`overflow-hidden rounded-xl border text-left transition-colors ${pendingCoverageId === option.id ? 'border-pink-600 ring-2 ring-pink-200' : 'border-violet-100 hover:border-pink-300'}`}
                   >
-                    <CatalogImage src={option.image_url} alt="" className="h-20 w-full object-cover" />
+                    <CatalogImage src={option.image_url} category="bolos_cobertura" alt="" className="h-20 w-full object-cover" />
                     <span className="block px-2 pt-2 text-sm font-semibold text-slate-800">{option.name}</span>
                     <span className="block px-2 pb-2 text-xs font-bold text-pink-700">R$ {option.price.toFixed(2).replace('.', ',')}</span>
                   </button>

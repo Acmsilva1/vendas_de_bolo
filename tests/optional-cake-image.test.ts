@@ -138,11 +138,34 @@ test('API permite cadastrar e editar todas as categorias sem imagem e rejeita im
 test('produtos sem imagem exibem diretamente a imagem alternativa', () => {
   for (const src of ['', '   ', null, undefined]) {
     const html = renderToStaticMarkup(createElement(CatalogImage, { src, alt: 'Produto' }));
-    assert.match(html, /src="\/assets\/cake-card\.svg"/);
-    assert.doesNotMatch(html, /src=""/);
+    assert.match(html, /data-product-placeholder="true"/);
+    assert.match(html, /🍰/);
+    assert.doesNotMatch(html, /<img|src=""/);
   }
   const html = renderToStaticMarkup(createElement(CatalogImage, { src: '/api/cakes/1/image', alt: 'Produto' }));
   assert.match(html, /src="\/api\/cakes\/1\/image"/);
+});
+
+test('placeholder animado varia conforme a categoria e respeita movimento reduzido', () => {
+  const categories: [string, string][] = [
+    ['comum', '🍰'],
+    ['sobremesas', '🧁'],
+    ['com_cobertura', '🥧'],
+    ['bolos_cobertura', '🎂'],
+    ['coberturas', '🍫']
+  ];
+  for (const [category, emoji] of categories) {
+    const html = renderToStaticMarkup(createElement(CatalogImage, { src: '', category, alt: '' }));
+    assert.ok(html.includes(emoji), category);
+    assert.match(html, /aria-hidden="true"/);
+    assert.doesNotMatch(html, /<img/);
+  }
+  const component = readFileSync(new URL('../web/features/catalog/CatalogImage.tsx', import.meta.url), 'utf8');
+  assert.match(component, /onError=\{\(\) => setFailedSrc\(current\)\}/);
+  assert.match(component, /if \(!current \|\| failedSrc === current\)/);
+  const css = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+  assert.match(css, /animation: product-image-float/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.product-image-placeholder-emoji \{\s*animation: none;/);
 });
 
 test('formulário administrativo não exige foto e todas as telas de produto usam o fallback', () => {

@@ -827,6 +827,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <div className="stock-item-identity flex items-center gap-3">
                           <CatalogImage
                             src={cake.image_url}
+                            category={cake.category}
                             alt={cake.name}
                             className="w-12 h-12 rounded-xl object-cover border border-violet-200 flex-shrink-0"
                             referrerPolicy="no-referrer"
@@ -1311,13 +1312,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       className="sr-only"
                     />
                   </label>
-                  {(formImageDataUrl || editingCake) && (
-                    <CatalogImage
-                      src={formImageDataUrl || editingCake?.image_url}
-                      alt="Prévia do item"
-                      className="mt-2 h-20 w-full rounded-xl border border-violet-200 object-cover"
-                    />
-                  )}
+                  <CatalogImage
+                    src={formImageDataUrl || editingCake?.image_url}
+                    category={formCategory}
+                    alt="Prévia do item"
+                    className="mt-2 h-20 w-full rounded-xl border border-violet-200 object-cover"
+                  />
                 </div>
 
                 {formError && (
