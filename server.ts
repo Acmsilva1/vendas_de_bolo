@@ -64,6 +64,14 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
+    app.use((req, res, next) => {
+      const requested = req.path.toLowerCase();
+      if (requested === '/server.cjs' || requested.endsWith('.map')) {
+        res.status(404).end();
+        return;
+      }
+      next();
+    });
     const noCacheFiles = new Set([
       path.join(distPath, 'sw.js'),
       path.join(distPath, 'manifest.webmanifest'),

@@ -284,7 +284,8 @@ apiRouter.put('/store/status', requireAdmin, async (req: Request, res: Response)
 apiRouter.get('/pix/status', async (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
-    res.json(await getPixSettings());
+    const settings = await getPixSettings();
+    res.json({ pixConfigured: Boolean(settings.pixConfigured) });
   } catch {
     res.status(503).json({ error: 'Não foi possível consultar o status do PIX.' });
   }
@@ -714,6 +715,17 @@ apiRouter.post('/orders', async (req: Request, res: Response) => {
     }
     const rateKey = createHmac('sha256', sessionSecret()).update('order-ip|' + req.ip).digest('hex');
 
+    let decryptedPixKey: string | null = null;
+    if (payment_method === 'pix') {
+      try {
+        const encryptedPixKey = await getEncryptedPixKey();
+        if (encryptedPixKey) decryptedPixKey = decryptPixKey(encryptedPixKey);
+      } catch {
+        res.status(503).json({ error: 'Não foi possível preparar o pagamento PIX. Tente novamente em instantes.' });
+        return;
+      }
+    }
+
     // Criar o pedido (valida estoque internamente e deduz)
     const result = await createOrder({
       customer_name: cleanName,
@@ -736,18 +748,11 @@ apiRouter.post('/orders', async (req: Request, res: Response) => {
 
     const order = result.order;
     if (order.payment_method === 'pix') {
-      try {
-        const encryptedPixKey = await getEncryptedPixKey();
-        if (encryptedPixKey) {
-          const pixKey = decryptPixKey(encryptedPixKey);
-          const pix = buildOrderPixPayload(pixKey, order.id, order.total_amount);
-          order.pix_payload = pix.pix_payload;
-          order.pix_txid = pix.pix_txid;
-        } else {
-          order.pix_payload = null;
-          order.pix_txid = null;
-        }
-      } catch {
+      if (decryptedPixKey) {
+        const pix = buildOrderPixPayload(decryptedPixKey, order.id, order.total_amount);
+        order.pix_payload = pix.pix_payload;
+        order.pix_txid = pix.pix_txid;
+      } else {
         order.pix_payload = null;
         order.pix_txid = null;
       }
@@ -809,6 +814,10 @@ apiRouter.delete('/orders/:id', requireAdmin, async (req: Request, res: Response
 
     res.status(204).end();
   } catch (err) {
+    if (err instanceof Error && 'statusCode' in err && err.statusCode === 409) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
     console.error('Erro ao excluir pedido:', err);
     res.status(500).json({ error: 'Erro ao excluir pedido.' });
   }
@@ -838,6 +847,10 @@ apiRouter.patch('/orders/:id/status', requireAdmin, async (req: Request, res: Re
       message: `Status do pedido #${updated.order_code} alterado para ${status}.`
     });
   } catch (err) {
+    if (err instanceof Error && 'statusCode' in err && err.statusCode === 409) {
+      res.status(409).json({ error: err.message });
+      return;
+    }
     res.status(500).json({ error: 'Erro ao alterar status do pedido.' });
   }
 });

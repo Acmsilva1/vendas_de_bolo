@@ -604,7 +604,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                     </div>
                   )}
                   {cart.some(item => item.status === 'expired') && <p className="text-xs text-red-700">Itens riscados foram liberados para a loja e não entram no total. Você pode concluir com os demais.</p>}
-                  {cart.length > 0 && <p className="text-[11px] leading-snug text-slate-500">Cada produto fica reservado por 10 minutos. Alterar a quantidade não reinicia o prazo.</p>}
+                  {cart.length > 0 && <p className="text-[11px] leading-snug text-slate-500">Cada produto fica reservado por 5 minutos. Alterar a quantidade não reinicia o prazo.</p>}
                 </section>
               )}
 

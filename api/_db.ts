@@ -534,20 +534,15 @@ export async function getAllOrders(period: OrderPeriod = 'all'): Promise<Order[]
 }
 
 export async function deleteOrder(id: number): Promise<boolean> {
-  if (supabaseConfig) { return supabaseRpc(supabaseConfig, 'order_delete', { id }); }
-  const result = await requirePool().query('DELETE FROM pedidos WHERE id = $1', [id]);
-  return (result.rowCount || 0) > 0;
+  return reservationRpc('order_delete', { id });
 }
 
 export async function updateOrderStatus(id: number, status: Order['status']): Promise<Order | null> {
-  if (supabaseConfig) { return supabaseRpc(supabaseConfig, 'order_status', { id, status }); }
-  const result = await requirePool().query(
-    `UPDATE pedidos SET status = $1, atualizado_em = CURRENT_TIMESTAMP WHERE id = $2 RETURNING ${orderColumns}`,
-    [status, id]
-  );
-  if (!result.rows[0]) return null;
-  const orders = await getAllOrders();
-  return orders.find(order => order.id === id) || null;
+  const result = await reservationRpc<(Order & { status_conflict?: boolean; error?: string }) | null>('order_status', { id, status });
+  if (result && result.status_conflict) {
+    throw Object.assign(new Error(result.error || 'Pedido cancelado não pode voltar a ficar ativo.'), { statusCode: 409 });
+  }
+  return result;
 }
 
 export async function getStats(): Promise<AppStats> {

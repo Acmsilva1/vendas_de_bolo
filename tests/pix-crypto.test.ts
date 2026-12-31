@@ -92,7 +92,7 @@ test('rotas HTTP de PIX protegem a chave crua e geram EMV no backend ao criar pe
 
   try {
     const st0 = await (await fetch(`${base}/api/pix/status`)).json();
-    assert.deepEqual(st0, { pixConfigured: false, pixKeyHash: null });
+    assert.deepEqual(st0, { pixConfigured: false });
 
     const loginRes = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
@@ -118,7 +118,8 @@ test('rotas HTTP de PIX protegem a chave crua e geram EMV no backend ao criar pe
     assert.ok(!st1Text.includes(secretKey));
     const st1 = JSON.parse(st1Text);
     assert.equal(st1.pixConfigured, true);
-    assert.equal(st1.pixKeyHash, hashPixKey(secretKey));
+    assert.equal(st1.pixKeyHash, undefined);
+    assert.ok(!st1Text.includes(hashPixKey(secretKey)));
 
     const cartToken = 'a'.repeat(40);
     const cartRes = await fetch(`${base}/api/cart/reservation`, {
@@ -153,7 +154,7 @@ test('rotas HTTP de PIX protegem a chave crua e geram EMV no backend ao criar pe
     });
     assert.equal(delRes.status, 200);
     const st2 = await (await fetch(`${base}/api/pix/status`)).json();
-    assert.deepEqual(st2, { pixConfigured: false, pixKeyHash: null });
+    assert.deepEqual(st2, { pixConfigured: false });
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

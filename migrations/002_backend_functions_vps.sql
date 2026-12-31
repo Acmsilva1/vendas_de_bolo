@@ -258,7 +258,12 @@ BEGIN
       RETURN 'null'::jsonb;
     END IF;
     IF c.categoria <> 'bolos_cobertura' AND COALESCE((p_data->>'stock_quantity')::integer, c.quantidade_disponivel) < COALESCE((
-      SELECT sum(quantidade) FROM vendas_de_bolo.reservas_carrinho WHERE bolo_id = c.id AND expira_em > clock_timestamp()), 0) THEN
+      SELECT sum(r.quantidade)
+      FROM vendas_de_bolo.reservas_carrinho r
+      JOIN vendas_de_bolo.bolos b ON b.id = r.bolo_id
+      WHERE r.expira_em > clock_timestamp()
+        AND (r.bolo_id = c.id OR (b.categoria = 'bolos_cobertura' AND (b.bolo_base_id = c.id OR b.cobertura_id = c.id)))
+    ), 0) THEN
       PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
       PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
       RETURN jsonb_build_object('reservation_conflict', true, 'error', 'Há unidades reservadas. Aguarde a expiração antes de reduzir o estoque.');
@@ -328,7 +333,13 @@ BEGIN
     END IF;
     previous := c.quantidade_disponivel;
     next_stock := greatest(0, floor((p_data->>'newStock')::numeric)::integer);
-    IF next_stock < COALESCE((SELECT sum(quantidade) FROM vendas_de_bolo.reservas_carrinho WHERE bolo_id = c.id AND expira_em > clock_timestamp()), 0) THEN
+    IF next_stock < COALESCE((
+      SELECT sum(r.quantidade)
+      FROM vendas_de_bolo.reservas_carrinho r
+      JOIN vendas_de_bolo.bolos b ON b.id = r.bolo_id
+      WHERE r.expira_em > clock_timestamp()
+        AND (r.bolo_id = c.id OR (b.categoria = 'bolos_cobertura' AND (b.bolo_base_id = c.id OR b.cobertura_id = c.id)))
+    ), 0) THEN
       PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
       PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
       RETURN jsonb_build_object('reservation_conflict', true, 'error', 'Há unidades reservadas. Aguarde a expiração antes de reduzir o estoque.');
@@ -436,7 +447,11 @@ BEGIN
           RETURN jsonb_build_object('success', false, 'order', NULL, 'statusCode', 409, 'error', 'Produto sem reserva. Adicione-o novamente à sacola.');
         END IF;
         SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = hold.bolo_id;
-        IF hold.expira_em <= moment OR NOT vendas_de_bolo.cake_is_active(c) THEN CONTINUE; END IF;
+        IF hold.expira_em <= moment OR NOT FOUND OR NOT vendas_de_bolo.cake_is_active(c) THEN
+          PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+          PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+          RETURN jsonb_build_object('success', false, 'order', NULL, 'statusCode', 409, 'error', 'Um dos itens da sacola não está mais disponível. Confira a sacola antes de confirmar.', 'cart', vendas_de_bolo.cart_snapshot(h));
+        END IF;
         IF hold.quantidade <> (item->>'quantity')::integer THEN
           PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
           PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
@@ -451,17 +466,29 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'order', NULL, 'statusCode', 409, 'error', 'As reservas expiraram. Adicione os produtos novamente para comprar.', 'cart', vendas_de_bolo.cart_snapshot(h));
       END IF;
 
-      INSERT INTO vendas_de_bolo.tentativas_login AS t(chave, tentativas) VALUES (p_data->>'rate_key', 1)
-        ON CONFLICT (chave) DO UPDATE SET
-          tentativas = CASE WHEN t.atualizado_em < CURRENT_TIMESTAMP - INTERVAL '15 minutes'
-            THEN 1 ELSE LEAST(t.tentativas + 1, 21) END,
-          atualizado_em = CASE WHEN t.atualizado_em < CURRENT_TIMESTAMP - INTERVAL '15 minutes'
-            THEN CURRENT_TIMESTAMP ELSE t.atualizado_em END
-        RETURNING tentativas INTO attempts;
-      IF attempts > 20 THEN
+      INSERT INTO vendas_de_bolo.tentativas_login(chave, tentativas) VALUES (p_data->>'rate_key', 0)
+        ON CONFLICT (chave) DO NOTHING;
+      SELECT CASE WHEN atualizado_em < CURRENT_TIMESTAMP - INTERVAL '15 minutes' THEN 0 ELSE tentativas END
+        INTO attempts
+        FROM vendas_de_bolo.tentativas_login
+        WHERE chave = p_data->>'rate_key'
+        FOR UPDATE;
+      IF attempts >= 60 THEN
         PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
         PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
         RETURN jsonb_build_object('order', NULL, 'success', false, 'statusCode', 429, 'error', 'Limite de pedidos atingido. Aguarde 15 minutos.');
+      END IF;
+      INSERT INTO vendas_de_bolo.tentativas_login(chave, tentativas) VALUES (h, 0)
+        ON CONFLICT (chave) DO NOTHING;
+      SELECT CASE WHEN atualizado_em < CURRENT_TIMESTAMP - INTERVAL '15 minutes' THEN 0 ELSE tentativas END
+        INTO previous
+        FROM vendas_de_bolo.tentativas_login
+        WHERE chave = h
+        FOR UPDATE;
+      IF previous >= 10 THEN
+        PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+        PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+        RETURN jsonb_build_object('order', NULL, 'success', false, 'statusCode', 429, 'error', 'Limite de pedidos desta sacola atingido. Aguarde 15 minutos.');
       END IF;
 
       SELECT sum((vendas_de_bolo.cake_json(b)->>'price')::numeric * (i->>'quantity')::integer) INTO amount
@@ -546,6 +573,15 @@ BEGIN
           VALUES (order_id, c.id, 'venda', format('Reserva %s: %sx %s', code, agg.qty, c.nome), c.quantidade_disponivel, next_stock);
       END LOOP;
 
+      UPDATE vendas_de_bolo.tentativas_login SET
+        tentativas = CASE WHEN atualizado_em < CURRENT_TIMESTAMP - INTERVAL '15 minutes' THEN 1 ELSE tentativas + 1 END,
+        atualizado_em = CASE WHEN atualizado_em < CURRENT_TIMESTAMP - INTERVAL '15 minutes' THEN CURRENT_TIMESTAMP ELSE atualizado_em END
+        WHERE chave = p_data->>'rate_key';
+      UPDATE vendas_de_bolo.tentativas_login SET
+        tentativas = CASE WHEN atualizado_em < CURRENT_TIMESTAMP - INTERVAL '15 minutes' THEN 1 ELSE tentativas + 1 END,
+        atualizado_em = CASE WHEN atualizado_em < CURRENT_TIMESTAMP - INTERVAL '15 minutes' THEN CURRENT_TIMESTAMP ELSE atualizado_em END
+        WHERE chave = h;
+
       DELETE FROM vendas_de_bolo.reservas_carrinho WHERE token_hash = h AND bolo_id IN (
         SELECT (i->>'cake_id')::integer FROM jsonb_array_elements(selected_items) i);
       UPDATE vendas_de_bolo.carrinhos_reserva SET versao = versao + 1, atualizado_em = clock_timestamp() WHERE token_hash = h;
@@ -616,7 +652,7 @@ BEGIN
       SELECT * INTO hold FROM vendas_de_bolo.reservas_carrinho WHERE token_hash = h AND bolo_id = (item->>'cake_id')::integer;
       IF FOUND AND hold.expira_em <= moment AND NOT COALESCE(p_data->'renew_ids', '[]'::jsonb) @> jsonb_build_array(hold.bolo_id) THEN CONTINUE; END IF;
       INSERT INTO vendas_de_bolo.reservas_carrinho AS r(token_hash, bolo_id, quantidade, expira_em)
-        VALUES (h, (item->>'cake_id')::integer, (item->>'quantity')::integer, moment + INTERVAL '10 minutes')
+        VALUES (h, (item->>'cake_id')::integer, (item->>'quantity')::integer, moment + INTERVAL '5 minutes')
         ON CONFLICT (token_hash, bolo_id) DO UPDATE SET
           quantidade = excluded.quantidade,
           expira_em = CASE WHEN r.expira_em > moment THEN r.expira_em ELSE excluded.expira_em END;
@@ -825,22 +861,80 @@ BEGIN
   END IF;
 
   IF p_operation = 'order_delete' THEN
-    DELETE FROM vendas_de_bolo.pedidos WHERE id = (p_data->>'id')::integer;
-    GET DIAGNOSTICS affected = ROW_COUNT;
+    SELECT * INTO o FROM vendas_de_bolo.pedidos WHERE id = (p_data->>'id')::integer FOR UPDATE;
+    IF NOT FOUND THEN
+      PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+      PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+      RETURN 'false'::jsonb;
+    END IF;
+    IF o.status <> 'cancelado' THEN
+
+      FOR agg IN
+        SELECT i.bolo_id AS id, i.quantidade AS qty
+        FROM vendas_de_bolo.itens_pedido i
+        WHERE i.pedido_id = o.id
+      LOOP
+        SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = agg.id;
+        IF NOT FOUND THEN
+          CONTINUE;
+        END IF;
+        IF c.categoria = 'bolos_cobertura' THEN
+          UPDATE vendas_de_bolo.bolos
+            SET quantidade_disponivel = quantidade_disponivel + agg.qty, atualizado_em = CURRENT_TIMESTAMP
+            WHERE id = c.bolo_base_id;
+          UPDATE vendas_de_bolo.bolos
+            SET quantidade_disponivel = quantidade_disponivel + agg.qty, atualizado_em = CURRENT_TIMESTAMP
+            WHERE id = c.cobertura_id;
+        ELSE
+          UPDATE vendas_de_bolo.bolos
+            SET quantidade_disponivel = quantidade_disponivel + agg.qty, atualizado_em = CURRENT_TIMESTAMP
+            WHERE id = c.id;
+        END IF;
+      END LOOP;
+    END IF;
+    DELETE FROM vendas_de_bolo.pedidos WHERE id = o.id;
     PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
     PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
-    RETURN to_jsonb(affected > 0);
+    RETURN 'true'::jsonb;
   END IF;
 
   IF p_operation = 'order_status' THEN
     IF p_data->>'status' NOT IN ('pendente', 'confirmado', 'preparando', 'pronto', 'entregue', 'cancelado') THEN
       RAISE EXCEPTION 'Status invalido';
     END IF;
-    UPDATE vendas_de_bolo.pedidos SET status = p_data->>'status', atualizado_em = CURRENT_TIMESTAMP
-      WHERE id = (p_data->>'id')::integer RETURNING * INTO o;
+    SELECT * INTO o FROM vendas_de_bolo.pedidos WHERE id = (p_data->>'id')::integer FOR UPDATE;
     IF NOT FOUND THEN
       result := 'null'::jsonb;
+    ELSIF o.status = 'cancelado' AND p_data->>'status' <> 'cancelado' THEN
+      result := jsonb_build_object('status_conflict', true, 'statusCode', 409, 'error', 'Pedido cancelado não pode voltar a ficar ativo.');
     ELSE
+      IF p_data->>'status' = 'cancelado' AND o.status <> 'cancelado' THEN
+
+      FOR agg IN
+        SELECT i.bolo_id AS id, i.quantidade AS qty
+        FROM vendas_de_bolo.itens_pedido i
+        WHERE i.pedido_id = o.id
+      LOOP
+        SELECT * INTO c FROM vendas_de_bolo.bolos WHERE id = agg.id;
+        IF NOT FOUND THEN
+          CONTINUE;
+        END IF;
+        IF c.categoria = 'bolos_cobertura' THEN
+          UPDATE vendas_de_bolo.bolos
+            SET quantidade_disponivel = quantidade_disponivel + agg.qty, atualizado_em = CURRENT_TIMESTAMP
+            WHERE id = c.bolo_base_id;
+          UPDATE vendas_de_bolo.bolos
+            SET quantidade_disponivel = quantidade_disponivel + agg.qty, atualizado_em = CURRENT_TIMESTAMP
+            WHERE id = c.cobertura_id;
+        ELSE
+          UPDATE vendas_de_bolo.bolos
+            SET quantidade_disponivel = quantidade_disponivel + agg.qty, atualizado_em = CURRENT_TIMESTAMP
+            WHERE id = c.id;
+        END IF;
+      END LOOP;
+      END IF;
+      UPDATE vendas_de_bolo.pedidos SET status = p_data->>'status', atualizado_em = CURRENT_TIMESTAMP
+        WHERE id = o.id RETURNING * INTO o;
       result := vendas_de_bolo.order_json(o);
     END IF;
     PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
