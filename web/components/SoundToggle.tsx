@@ -15,6 +15,7 @@ export const SoundToggle: React.FC = () => {
     <button
       type="button"
       id="btn-nav-sound"
+      data-sound="custom"
       onClick={() => {
         if (!toggleSoundMuted()) playBellClick();
       }}

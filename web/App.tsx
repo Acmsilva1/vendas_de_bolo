@@ -5,6 +5,7 @@ import { useReservations } from './reservations';
 import { StoreClosed } from './components/StoreClosed';
 import type { StoreStatus } from '../shared/store';
 import { Navbar } from './components/Navbar';
+import { installGlobalClickSound } from './lib/soundEffects';
 import { CakeCatalog } from './features/catalog/CakeCatalog';
 const OrderModal = lazy(() => import('./features/checkout/OrderModal').then(module => ({ default: module.OrderModal })));
 const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard').then(module => ({ default: module.AdminDashboard })));
@@ -45,6 +46,8 @@ export const App: React.FC = () => {
   const [loginUser, setLoginUser] = useState('Admin');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+
+  useEffect(() => installGlobalClickSound(), []);
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
     setToastMessage({ text, type });

@@ -751,7 +751,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
               </button>
             ) : (
               <>
-                <button key="checkout-submit" type="submit" form="checkout-order-form" id="btn-confirm-order-submit" disabled={isLoading || reservationBusy || activeCart.length === 0}
+                <button key="checkout-submit" type="submit" form="checkout-order-form" id="btn-confirm-order-submit" data-sound="custom" disabled={isLoading || reservationBusy || activeCart.length === 0}
                   className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-pink-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-pink-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400 focus-visible:ring-offset-2 disabled:opacity-50">
                   <Send className="h-4 w-4" />
                   {isLoading ? 'Confirmando reserva...' : 'Confirmar reserva | R$ ' + money(totalAmount)}

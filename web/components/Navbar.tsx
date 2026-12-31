@@ -85,7 +85,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
             {currentView === 'catalog' && <InstallAppPrompt />}
-            {currentView === 'catalog' && <SoundToggle />}
+            <SoundToggle />
             <div className="flex bg-violet-50/90 p-0.5 sm:p-1 rounded-xl border border-violet-200/80">
               <button
                 type="button"

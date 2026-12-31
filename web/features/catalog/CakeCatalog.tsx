@@ -427,7 +427,7 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
               <p className="mt-1 text-sm font-bold text-pink-700">Total: R$ {(pendingAdd.cake.price * pendingAdd.quantity).toFixed(2).replace('.', ',')}</p>
               <div className="mt-5 flex justify-end gap-2">
                 <button type="button" onClick={() => setPendingAdd(null)} className="min-h-10 rounded-xl border border-violet-200 px-4 text-sm font-semibold text-slate-700 hover:bg-violet-50">Voltar</button>
-                <button type="button" disabled={reservationBusy} onClick={() => { void confirmAddToCart(); }} className="min-h-10 rounded-xl bg-pink-600 px-4 text-sm font-semibold text-white hover:bg-pink-500 disabled:opacity-50">Confirmar e adicionar</button>
+                <button type="button" disabled={reservationBusy} data-sound="custom" onClick={() => { void confirmAddToCart(); }} className="min-h-10 rounded-xl bg-pink-600 px-4 text-sm font-semibold text-white hover:bg-pink-500 disabled:opacity-50">Confirmar e adicionar</button>
               </div>
             </motion.div>
           </motion.div>
