@@ -23,3 +23,13 @@ export const ITEM_CATEGORY_LABELS: Record<ItemCategory, string> = {
 export function isItemCategory(value: unknown): value is ItemCategory {
   return ADMIN_ITEM_CATEGORIES.some(category => category.id === value);
 }
+
+export function orderCategoriesByItems<T>(categories: readonly T[], getCount: (category: T) => number): T[] {
+  const populated: T[] = [];
+  const empty: T[] = [];
+  for (const category of categories) {
+    if (getCount(category) > 0) populated.push(category);
+    else empty.push(category);
+  }
+  return [...populated, ...empty];
+}

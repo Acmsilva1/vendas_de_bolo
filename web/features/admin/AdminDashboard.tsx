@@ -1,4 +1,4 @@
-import { ADMIN_ITEM_CATEGORIES, ITEM_CATEGORY_LABELS } from '../../../shared/categories';
+import { ADMIN_ITEM_CATEGORIES, ITEM_CATEGORY_LABELS, orderCategoriesByItems } from '../../../shared/categories';
 import { APP_VERSION } from '../../version';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -323,6 +323,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ...order.items.map(item => item.cake_name)
       ].some(value => value.toLocaleLowerCase('pt-BR').includes(normalizedHistorySearchTerm)))
     : orders;
+
+  const categoryCounts = new Map<string, number>();
+  for (const cake of cakes) {
+    categoryCounts.set(cake.category, (categoryCounts.get(cake.category) || 0) + 1);
+  }
+  const orderedAdminCategories = orderCategoriesByItems(ADMIN_ITEM_CATEGORIES, category => categoryCounts.get(category.id) || 0);
 
   // Salvar Bolo (Criar ou Editar)
   const handleSaveCake = async (e: React.FormEvent) => {
@@ -754,7 +760,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               >
                 Todas <span className={selectedStockCategory === 'todas' ? 'text-pink-100' : 'text-slate-500'}>{cakes.length}</span>
               </button>
-              {ADMIN_ITEM_CATEGORIES.map(category => {
+              {orderedAdminCategories.map(category => {
                 const count = cakes.filter(cake => cake.category === category.id).length;
                 return (
                   <button
@@ -784,7 +790,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-800">
-                {ADMIN_ITEM_CATEGORIES.map(({ id: category }) => selectedStockCategory !== 'todas' && selectedStockCategory !== category ? null : (
+                {orderedAdminCategories.map(({ id: category }) => selectedStockCategory !== 'todas' && selectedStockCategory !== category ? null : (
                   <React.Fragment key={category}>
                     <tr className="bg-violet-50/70">
                       <th colSpan={5} className="px-4 py-2.5 text-left text-xs font-bold uppercase tracking-wider text-violet-800">
