@@ -155,6 +155,12 @@ DECLARE
   selected_items jsonb := '[]'::jsonb;
   agg record;
   result jsonb;
+  admin_id integer;
+  current_hash text;
+  period text;
+  start_date timestamptz;
+  end_date timestamptz;
+  current_year integer;
 BEGIN
   PERFORM set_config('vendas_de_bolo.audit_operation', p_operation, true);
   PERFORM set_config('vendas_de_bolo.audit_idempotency_key', COALESCE(p_data->>'idempotency_key', ''), true);
@@ -520,6 +526,259 @@ BEGIN
 
     UPDATE vendas_de_bolo.carrinhos_reserva SET versao = versao + 1, atualizado_em = moment WHERE token_hash = h;
     result := jsonb_build_object('success', true, 'cart', vendas_de_bolo.cart_snapshot(h));
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN result;
+  END IF;
+
+
+  IF p_operation = 'session_create' THEN
+    SELECT id INTO admin_id FROM vendas_de_bolo.usuarios
+      WHERE lower(nome_usuario) = lower(p_data->>'username') AND ativo
+        AND senha_hash = p_data->>'credential_hash' FOR UPDATE;
+    IF admin_id IS NULL THEN
+      result := 'false'::jsonb;
+    ELSE
+      IF (p_data->>'ttl_seconds')::integer NOT BETWEEN 1 AND 28800 THEN
+        RAISE EXCEPTION 'Invalid session lifetime';
+      END IF;
+      DELETE FROM vendas_de_bolo.sessoes_admin WHERE expira_em <= CURRENT_TIMESTAMP;
+      INSERT INTO vendas_de_bolo.sessoes_admin(token_hash, usuario_id, expira_em)
+        VALUES (p_data->>'token_hash', admin_id,
+          CURRENT_TIMESTAMP + make_interval(secs => (p_data->>'ttl_seconds')::integer));
+      result := 'true'::jsonb;
+    END IF;
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN result;
+  END IF;
+
+  IF p_operation = 'session_valid' THEN
+    result := to_jsonb(EXISTS (
+      SELECT 1 FROM vendas_de_bolo.sessoes_admin s
+      JOIN vendas_de_bolo.usuarios u ON u.id = s.usuario_id
+      WHERE s.token_hash = p_data->>'token_hash' AND s.expira_em > CURRENT_TIMESTAMP
+        AND u.ativo AND lower(u.nome_usuario) = lower(p_data->>'username')
+    ));
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN result;
+  END IF;
+
+  IF p_operation = 'session_revoke' THEN
+    DELETE FROM vendas_de_bolo.sessoes_admin WHERE token_hash = p_data->>'token_hash';
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN 'true'::jsonb;
+  END IF;
+
+  IF p_operation = 'admin_password_change_required' THEN
+    result := to_jsonb(COALESCE((
+      SELECT troca_senha_obrigatoria FROM vendas_de_bolo.usuarios
+      WHERE lower(nome_usuario) = lower(p_data->>'username') AND ativo
+      LIMIT 1
+    ), false));
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN result;
+  END IF;
+
+  IF p_operation = 'password_change' THEN
+    SELECT id, senha_hash INTO admin_id, current_hash FROM vendas_de_bolo.usuarios
+      WHERE lower(nome_usuario) = lower(p_data->>'username') AND ativo FOR UPDATE;
+    IF admin_id IS NULL OR current_hash IS DISTINCT FROM (p_data->>'credential_hash') THEN
+      result := 'false'::jsonb;
+    ELSE
+      PERFORM 1 FROM vendas_de_bolo.sessoes_admin
+        WHERE usuario_id = admin_id AND token_hash = p_data->>'token_hash'
+          AND expira_em > clock_timestamp() FOR UPDATE;
+      IF NOT FOUND THEN
+        result := 'false'::jsonb;
+      ELSE
+        IF NOT coalesce((p_data->>'new_hash') ~ '^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}
+EXCEPTION WHEN OTHERS THEN
+  PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+  PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+  RAISE;
+END;
+$function$;
+, false)
+          OR p_data->>'new_hash' = current_hash THEN
+          RAISE EXCEPTION 'Invalid credential hash';
+        END IF;
+        UPDATE vendas_de_bolo.usuarios
+          SET senha_hash = p_data->>'new_hash', troca_senha_obrigatoria = false,
+              atualizado_em = CURRENT_TIMESTAMP
+          WHERE id = admin_id;
+        result := 'true'::jsonb;
+      END IF;
+    END IF;
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN result;
+  END IF;
+
+  IF p_operation = 'ensure_admin' THEN
+    INSERT INTO vendas_de_bolo.usuarios(nome_usuario, senha_hash)
+      VALUES (p_data->>'username', p_data->>'hash') ON CONFLICT DO NOTHING;
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN 'null'::jsonb;
+  END IF;
+
+  IF p_operation = 'admin_hash' THEN
+    SELECT to_jsonb(senha_hash) INTO result FROM vendas_de_bolo.usuarios
+      WHERE lower(nome_usuario) = lower(p_data->>'username') AND ativo LIMIT 1;
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN COALESCE(result, 'null'::jsonb);
+  END IF;
+
+  IF p_operation = 'login_blocked' THEN
+    SELECT to_jsonb(bloqueado_ate > CURRENT_TIMESTAMP) INTO result
+      FROM vendas_de_bolo.tentativas_login WHERE chave = p_data->>'key';
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN COALESCE(result, 'false'::jsonb);
+  END IF;
+
+  IF p_operation = 'login_failure' THEN
+    INSERT INTO vendas_de_bolo.tentativas_login AS t(chave, tentativas, bloqueado_ate)
+      VALUES (p_data->>'key', 1, NULL)
+      ON CONFLICT (chave) DO UPDATE SET
+        tentativas = CASE WHEN t.atualizado_em < CURRENT_TIMESTAMP - INTERVAL '15 minutes'
+          THEN 1 ELSE t.tentativas + 1 END,
+        bloqueado_ate = CASE WHEN (CASE WHEN t.atualizado_em < CURRENT_TIMESTAMP - INTERVAL '15 minutes'
+          THEN 1 ELSE t.tentativas + 1 END) >= (p_data->>'maxAttempts')::integer
+          THEN CURRENT_TIMESTAMP + INTERVAL '15 minutes' ELSE NULL END,
+        atualizado_em = CURRENT_TIMESTAMP;
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN 'null'::jsonb;
+  END IF;
+
+  IF p_operation = 'login_clear' THEN
+    DELETE FROM vendas_de_bolo.tentativas_login WHERE chave = p_data->>'key';
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN 'null'::jsonb;
+  END IF;
+
+  IF p_operation = 'cake_image' THEN
+    SELECT jsonb_build_object('hex', encode(imagem_dados, 'hex'), 'mimeType', imagem_tipo)
+      INTO result FROM vendas_de_bolo.bolos WHERE id = (p_data->>'id')::integer AND imagem_dados IS NOT NULL;
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN COALESCE(result, 'null'::jsonb);
+  END IF;
+
+  IF p_operation = 'cake_create' THEN
+    IF p_data->>'category' = 'bolos_cobertura' THEN
+      BEGIN
+        base_id := (p_data->>'base_cake_id')::integer;
+        coverage_id := (p_data->>'coverage_id')::integer;
+      EXCEPTION WHEN OTHERS THEN
+        PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+        PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+        RETURN 'null'::jsonb;
+      END;
+      SELECT * INTO base_item FROM vendas_de_bolo.bolos WHERE id = base_id AND categoria = 'comum' AND ativo;
+      SELECT * INTO coverage_item FROM vendas_de_bolo.bolos WHERE id = coverage_id AND categoria = 'coberturas' AND ativo;
+      IF NOT FOUND OR base_item.id IS NULL OR coverage_item.id IS NULL THEN
+        PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+        PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+        RETURN 'null'::jsonb;
+      END IF;
+      INSERT INTO vendas_de_bolo.bolos(nome, ingredientes, categoria, preco, quantidade_disponivel, imagem_url, ativo, imagem_dados, imagem_tipo, bolo_base_id, cobertura_id)
+        VALUES (p_data->>'name', ARRAY(SELECT jsonb_array_elements_text(p_data->'ingredients')), 'bolos_cobertura',
+          (p_data->>'price')::numeric, (p_data->>'stock_quantity')::integer, COALESCE(p_data->>'image_url', ''),
+          COALESCE((p_data->>'is_active')::boolean, true), decode(p_data->'image'->>'hex', 'hex'), p_data->'image'->>'mimeType', base_id, coverage_id)
+        RETURNING * INTO c;
+    ELSE
+      INSERT INTO vendas_de_bolo.bolos
+        (nome, ingredientes, categoria, preco, quantidade_disponivel, imagem_url, ativo, imagem_dados, imagem_tipo)
+        VALUES (p_data->>'name', ARRAY(SELECT jsonb_array_elements_text(p_data->'ingredients')),
+          p_data->>'category', (p_data->>'price')::numeric, (p_data->>'stock_quantity')::integer,
+          COALESCE(p_data->>'image_url', ''), (p_data->>'is_active')::boolean,
+          decode(p_data->'image'->>'hex', 'hex'), p_data->'image'->>'mimeType') RETURNING * INTO c;
+    END IF;
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN vendas_de_bolo.cake_json(c);
+  END IF;
+
+  IF p_operation = 'cake_delete' THEN
+    DELETE FROM vendas_de_bolo.bolos WHERE id = (p_data->>'id')::integer;
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN to_jsonb(affected > 0);
+  END IF;
+
+  IF p_operation = 'orders' THEN
+    period := COALESCE(p_data->>'period', 'all');
+    current_year := extract(year FROM CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo');
+    IF period = 'today' THEN
+      start_date := (CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date AT TIME ZONE 'America/Sao_Paulo';
+      end_date := start_date + INTERVAL '1 day';
+    ELSIF period ~ '^month-([1-9]|1[0-2])
+EXCEPTION WHEN OTHERS THEN
+  PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+  PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+  RAISE;
+END;
+$function$;
+ THEN
+      start_date := make_date(current_year, substring(period FROM 7)::integer, 1) AT TIME ZONE 'America/Sao_Paulo';
+      end_date := ((start_date AT TIME ZONE 'America/Sao_Paulo') + INTERVAL '1 month') AT TIME ZONE 'America/Sao_Paulo';
+    END IF;
+    SELECT COALESCE(jsonb_agg(vendas_de_bolo.order_json(p) ORDER BY p.criado_em DESC), '[]'::jsonb)
+      INTO result FROM vendas_de_bolo.pedidos p
+      WHERE (start_date IS NULL OR p.criado_em >= start_date) AND (end_date IS NULL OR p.criado_em < end_date);
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN result;
+  END IF;
+
+  IF p_operation = 'order_delete' THEN
+    DELETE FROM vendas_de_bolo.pedidos WHERE id = (p_data->>'id')::integer;
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN to_jsonb(affected > 0);
+  END IF;
+
+  IF p_operation = 'order_status' THEN
+    IF p_data->>'status' NOT IN ('pendente', 'confirmado', 'preparando', 'pronto', 'entregue', 'cancelado') THEN
+      RAISE EXCEPTION 'Status invalido';
+    END IF;
+    UPDATE vendas_de_bolo.pedidos SET status = p_data->>'status', atualizado_em = CURRENT_TIMESTAMP
+      WHERE id = (p_data->>'id')::integer RETURNING * INTO o;
+    IF NOT FOUND THEN
+      result := 'null'::jsonb;
+    ELSE
+      result := vendas_de_bolo.order_json(o);
+    END IF;
+    PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
+    PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
+    RETURN result;
+  END IF;
+
+  IF p_operation = 'annual' THEN
+    current_year := (p_data->>'year')::integer;
+    SELECT jsonb_build_object('year', current_year,
+      'months', (SELECT jsonb_agg(jsonb_build_object('month', m.month, 'total', COALESCE(s.total, 0), 'orders', COALESCE(s.orders, 0)) ORDER BY m.month)
+        FROM generate_series(1, 12) m(month) LEFT JOIN (
+          SELECT extract(month FROM p.criado_em)::integer AS month, sum(p.valor_total) AS total, count(*) AS orders
+          FROM vendas_de_bolo.pedidos p WHERE p.criado_em >= make_date(current_year, 1, 1)
+            AND p.criado_em < make_date(current_year + 1, 1, 1) GROUP BY 1
+        ) s USING (month)),
+      'topCakes', COALESCE((SELECT jsonb_agg(to_jsonb(t)) FROM (
+        SELECT i.nome_bolo AS cake_name, sum(i.quantidade)::integer AS quantity, sum(i.subtotal) AS total
+          FROM vendas_de_bolo.itens_pedido i JOIN vendas_de_bolo.pedidos p ON p.id = i.pedido_id
+          WHERE p.criado_em >= make_date(current_year, 1, 1) AND p.criado_em < make_date(current_year + 1, 1, 1)
+          GROUP BY i.nome_bolo ORDER BY quantity DESC, total DESC LIMIT 10
+      ) t), '[]'::jsonb)) INTO result;
     PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
     PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
     RETURN result;
