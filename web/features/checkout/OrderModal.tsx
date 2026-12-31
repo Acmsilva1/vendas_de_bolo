@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { CartItem, Order } from '../../types';
 import { reservationClock } from '../../reservations';
 import { pendingOrderKey, clearPendingOrder } from '../../orderRequest';
-import { createOrderPdf } from '../../orderPdf';
+import { createOrderPdf, loadOrderPdfLogo } from '../../orderPdf';
 import { X, Send, ShoppingCart, Trash2, CheckCircle, MapPin, Phone, User, FileText, Download, CreditCard, Copy, Minus, Plus, ArrowLeft, Check, QrCode, PackageCheck, ShieldCheck } from 'lucide-react';
 
 interface OrderModalProps {
@@ -253,13 +253,14 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     }
   };
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     if (!submittedOrder) return;
 
-    const url = URL.createObjectURL(new Blob([createOrderPdf(submittedOrder)], { type: 'application/pdf' }));
+    const logo = await loadOrderPdfLogo();
+    const url = URL.createObjectURL(new Blob([createOrderPdf(submittedOrder, logo)], { type: 'application/pdf' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'reserva-delicias-da-ju.pdf';
+    link.download = 'comprovante-delicias-da-ju.pdf';
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -485,7 +486,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-pink-200 bg-white px-4 py-3 text-sm font-semibold text-pink-700 transition-colors hover:bg-pink-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400"
               >
                 <Download className="h-4 w-4 shrink-0" />
-                Baixar pedido em PDF
+                Baixar comprovante
               </button>
             </div>
           ) : (

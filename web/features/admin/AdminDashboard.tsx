@@ -191,7 +191,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleDeleteOrder = async (order: Order) => {
     setConfirmAction({
-      message: `Excluir o registro do pedido #${order.order_code}? Essa ação não pode ser desfeita.`,
+      message: `Excluir o registro do pedido de ${order.customer_name}, feito em ${new Date(order.created_at).toLocaleString('pt-BR')}? Essa ação não pode ser desfeita.`,
       action: async () => {
         try {
           const response = await fetch(`/api/orders/${order.id}`, { method: 'DELETE' });
@@ -302,7 +302,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const normalizedTodaySearchTerm = todaySearchTerm.trim().toLocaleLowerCase('pt-BR');
   const filteredTodayOrders = normalizedTodaySearchTerm
     ? orders.filter(order => [
-        order.order_code,
         order.customer_name,
         order.customer_phone,
         order.delivery_block,
@@ -314,7 +313,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const normalizedHistorySearchTerm = historySearchTerm.trim().toLocaleLowerCase('pt-BR');
   const filteredHistoryOrders = normalizedHistorySearchTerm
     ? orders.filter(order => [
-        order.order_code,
         order.customer_name,
         order.customer_phone,
         order.delivery_block,
@@ -997,7 +995,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="search"
                     value={historySearchTerm}
                     onChange={event => setHistorySearchTerm(event.target.value)}
-                    placeholder="Buscar por nome, bloco, apt, telefone, pedido ou sabor..."
+                    placeholder="Buscar por nome, bloco, apt, telefone ou sabor..."
                     aria-label="Buscar pedidos anteriores"
                     className="w-full bg-transparent py-2 text-xs text-slate-900 outline-none"
                   />
@@ -1013,7 +1011,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="mobile-order-list overflow-x-auto rounded-2xl bg-white border border-violet-100 shadow-sm">
                   <div className="min-w-[900px]">
                     <div className="mobile-order-header grid grid-cols-[1.15fr_1.35fr_1.1fr_1fr_1.3fr_1fr_auto] gap-3 border-b border-violet-100 bg-rose-50/70 px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                      <span>Pedido / data</span>
+                      <span>Data / hora</span>
                       <span>Cliente</span>
                       <span>Entrega</span>
                       <span>Pagamento</span>
@@ -1024,8 +1022,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {filteredHistoryOrders.map(order => (
                       <div key={order.id} className="mobile-order-row grid grid-cols-[1.15fr_1.35fr_1.1fr_1fr_1.3fr_1fr_auto] gap-3 items-center border-b border-violet-100 px-4 py-3 text-xs last:border-b-0 hover:bg-violet-50/40">
                         <div>
-                          <p className="font-mono font-bold text-pink-700">#{order.order_code}</p>
-                          <p className="mt-1 text-[11px] text-slate-500">{new Date(order.created_at).toLocaleString('pt-BR')}</p>
+                          <p className="font-semibold text-slate-800">{new Date(order.created_at).toLocaleString('pt-BR')}</p>
                         </div>
                         <div>
                           <p className="font-bold text-slate-900">{order.customer_name}</p>
@@ -1044,7 +1041,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           type="button"
                           onClick={() => void handleDeleteOrder(order)}
                           className="p-2 rounded-lg text-red-600 hover:bg-red-50 border border-red-200"
-                          aria-label={`Excluir pedido ${order.order_code}`}
+                          aria-label={`Excluir pedido de ${order.customer_name}, ${new Date(order.created_at).toLocaleString('pt-BR')}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1078,7 +1075,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     type="search"
                     value={todaySearchTerm}
                     onChange={event => setTodaySearchTerm(event.target.value)}
-                    placeholder="Buscar por nome, bloco, apt, telefone, pedido ou sabor..."
+                    placeholder="Buscar por nome, bloco, apt, telefone ou sabor..."
                     aria-label="Buscar registros do dia"
                     className="w-full bg-transparent py-2 text-xs text-slate-900 outline-none"
                   />
@@ -1094,7 +1091,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="mobile-order-list overflow-x-auto rounded-2xl bg-white border border-violet-100 shadow-sm">
                   <div className="min-w-[760px]">
                     <div className="mobile-order-header grid grid-cols-[1.1fr_1.4fr_1.1fr_1fr_1fr_auto] gap-3 border-b border-violet-100 bg-rose-50/70 px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                      <span>Pedido / hora</span>
+                      <span>Hora</span>
                       <span>Cliente</span>
                       <span>Entrega</span>
                       <span>Pagamento</span>
@@ -1104,8 +1101,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {filteredTodayOrders.map(order => (
                       <div key={order.id} className="mobile-order-row grid grid-cols-[1.1fr_1.4fr_1.1fr_1fr_1fr_auto] gap-3 items-center border-b border-violet-100 px-4 py-3 text-xs last:border-b-0 hover:bg-violet-50/40">
                         <div>
-                          <p className="font-mono font-bold text-pink-700">#{order.order_code}</p>
-                          <p className="mt-1 text-[11px] text-slate-500">{new Date(order.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
+                          <p className="font-semibold text-slate-800">{new Date(order.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
                         </div>
                         <div>
                           <p className="font-bold text-slate-900">{order.customer_name}</p>
@@ -1124,7 +1120,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           type="button"
                           onClick={() => void handleDeleteOrder(order)}
                           className="p-2 rounded-lg text-red-600 hover:bg-red-50 border border-red-200"
-                          aria-label={`Excluir pedido ${order.order_code}`}
+                          aria-label={`Excluir pedido de ${order.customer_name}, ${new Date(order.created_at).toLocaleString('pt-BR')}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

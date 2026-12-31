@@ -91,7 +91,7 @@ export function PwaUpdatePrompt() {
 
   return (
     <section
-      className="fixed inset-x-3 bottom-3 z-[100] mx-auto flex max-w-lg items-center justify-between gap-3 rounded-xl border border-pink-200 bg-white px-4 py-3 shadow-xl sm:inset-x-auto sm:bottom-5"
+      className="fixed inset-x-3 bottom-3 z-[100] mx-auto flex max-w-lg items-center justify-between gap-3 rounded-xl border border-pink-200 bg-white px-4 py-3 shadow-xl sm:inset-x-0 sm:bottom-5 sm:w-[calc(100%-2rem)]"
       role="status"
       aria-live="polite"
       aria-label="Atualização do aplicativo disponível"
