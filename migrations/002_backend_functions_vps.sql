@@ -595,14 +595,7 @@ BEGIN
       IF NOT FOUND THEN
         result := 'false'::jsonb;
       ELSE
-        IF NOT coalesce((p_data->>'new_hash') ~ '^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}
-EXCEPTION WHEN OTHERS THEN
-  PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
-  PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
-  RAISE;
-END;
-$function$;
-, false)
+        IF NOT coalesce((p_data->>'new_hash') ~ '^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$', false)
           OR p_data->>'new_hash' = current_hash THEN
           RAISE EXCEPTION 'Invalid credential hash';
         END IF;
@@ -721,14 +714,7 @@ $function$;
     IF period = 'today' THEN
       start_date := (CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date AT TIME ZONE 'America/Sao_Paulo';
       end_date := start_date + INTERVAL '1 day';
-    ELSIF period ~ '^month-([1-9]|1[0-2])
-EXCEPTION WHEN OTHERS THEN
-  PERFORM set_config('vendas_de_bolo.audit_operation', previous_operation, true);
-  PERFORM set_config('vendas_de_bolo.audit_idempotency_key', previous_key, true);
-  RAISE;
-END;
-$function$;
- THEN
+    ELSIF period ~ '^month-([1-9]|1[0-2])$' THEN
       start_date := make_date(current_year, substring(period FROM 7)::integer, 1) AT TIME ZONE 'America/Sao_Paulo';
       end_date := ((start_date AT TIME ZONE 'America/Sao_Paulo') + INTERVAL '1 month') AT TIME ZONE 'America/Sao_Paulo';
     END IF;
