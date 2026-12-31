@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { APP_VERSION } from '../version';
 
 export function PwaUpdatePrompt() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -11,6 +12,7 @@ export function PwaUpdatePrompt() {
 
     let registration: ServiceWorkerRegistration | null = null;
     let installingWorker: ServiceWorker | null = null;
+    let updateCheck: ReturnType<typeof setInterval> | null = null;
 
     const revealWaitingWorker = () => {
       if (registration?.waiting && navigator.serviceWorker.controller) {
@@ -30,8 +32,13 @@ export function PwaUpdatePrompt() {
       window.location.reload();
     };
 
+    const checkForUpdates = () => {
+      if (document.visibilityState === 'visible') void registration?.update().catch(() => undefined);
+    };
+
     let cancelled = false;
     navigator.serviceWorker.addEventListener('controllerchange', reloadAfterUpdate);
+    document.addEventListener('visibilitychange', checkForUpdates);
 
     void navigator.serviceWorker.ready.then(readyRegistration => {
       if (cancelled) return;
@@ -39,11 +46,14 @@ export function PwaUpdatePrompt() {
       registration.addEventListener('updatefound', watchInstallingWorker);
       watchInstallingWorker();
       revealWaitingWorker();
-      void registration.update().catch(() => undefined);
+      checkForUpdates();
+      updateCheck = setInterval(checkForUpdates, 5 * 60 * 1000);
     }).catch(() => undefined);
 
     return () => {
       cancelled = true;
+      if (updateCheck) clearInterval(updateCheck);
+      document.removeEventListener('visibilitychange', checkForUpdates);
       navigator.serviceWorker.removeEventListener('controllerchange', reloadAfterUpdate);
       registration?.removeEventListener('updatefound', watchInstallingWorker);
       installingWorker?.removeEventListener('statechange', revealWaitingWorker);
@@ -77,7 +87,7 @@ export function PwaUpdatePrompt() {
       aria-label="Atualização do aplicativo disponível"
     >
       <p className="text-sm leading-snug text-slate-700">
-        <strong className="block text-slate-900">Nova versão disponível</strong>
+        <strong className="block text-slate-900">Nova versão v{APP_VERSION} disponível</strong>
         Atualize para receber as melhorias e novos recursos.
       </p>
       <button
