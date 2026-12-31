@@ -44,9 +44,10 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   const [errorMessage, setErrorMessage] = useState('');
   const [retryUncertain, setRetryUncertain] = useState(false);
   const [submittedOrder, setSubmittedOrder] = useState<Order | null>(null);
-  const [mobileStep, setMobileStep] = useState<1 | 2>(1);
+  const [checkoutStep, setCheckoutStep] = useState<1 | 2 | 3>(1);
   const requestRef = useRef<{ payload: string; key: string; token: string } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   const handleResetAndClose = useCallback(() => {
@@ -61,7 +62,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     setPixCopied(false);
     setPixCopyFailed(false);
     setErrorMessage('');
-    setMobileStep(1);
+    setCheckoutStep(1);
     onClose();
   }, [onClose]);
 
@@ -113,9 +114,20 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     };
   }, [isOpen]);
 
+  const hasActiveItems = cart.some(item => item.status !== 'expired');
+  const cartIsEmpty = cart.length === 0;
+
   useEffect(() => {
-    if (!cart.some(item => item.status !== 'expired')) setMobileStep(1);
-  }, [cart]);
+    if (isOpen) setCheckoutStep(1);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (cartIsEmpty || !hasActiveItems) setCheckoutStep(1);
+  }, [cartIsEmpty, hasActiveItems]);
+
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [checkoutStep, isOpen, submittedOrder]);
 
   if (!isOpen) return null;
 
@@ -129,11 +141,18 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   ];
   const emptyCartTip = emptyCartTips[Math.floor(Date.now() / 60000) % emptyCartTips.length];
 
+  const changeStep = (next: 1 | 2 | 3) => {
+    if (isLoading) return;
+    if (next > checkoutStep && (reservationBusy || activeCart.length === 0)) return;
+    setCheckoutStep(next);
+  };
+
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    const recovering = Boolean(retryUncertain && requestRef.current);
+    if (checkoutStep !== 3 && !recovering) return;
     setErrorMessage('');
 
-    const recovering = Boolean(retryUncertain && requestRef.current);
     if (!recovering && (!customerName.trim() || !customerPhone.trim())) {
       setErrorMessage('Por favor, informe seu nome e telefone para contato.');
       return;
@@ -257,19 +276,19 @@ export const OrderModal: React.FC<OrderModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="order-modal-title"
-        className="flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-violet-100 bg-white text-slate-900 shadow-2xl"
+        className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-violet-100 bg-white text-slate-900 shadow-2xl"
       >
         {/* Cabeçalho do Modal */}
-        <div className="flex items-center justify-between gap-2 shrink-0 p-3 sm:px-5 sm:py-3.5 border-b border-violet-100 bg-gradient-to-r from-rose-50 to-violet-50">
+        <div className="flex items-center justify-between gap-2 shrink-0 px-3.5 py-2 sm:px-5 sm:py-3 border-b border-violet-100 bg-gradient-to-r from-rose-50 to-violet-50">
           <div className="flex min-w-0 items-center space-x-2.5">
-            <div className="p-2 rounded-xl bg-pink-500/20 text-pink-600 border border-pink-400/30">
+            <div className="p-1.5 sm:p-2 rounded-xl bg-pink-500/20 text-pink-600 border border-pink-400/30">
               <ShoppingCart className="w-5 h-5" />
             </div>
             <div>
-              <h2 id="order-modal-title" className="text-lg font-serif font-bold text-pink-800">
+              <h2 id="order-modal-title" className="text-base sm:text-lg leading-tight font-serif font-bold text-pink-800">
                 {submittedOrder ? 'Reserva confirmada!' : 'Finalizar Pedido'}
               </h2>
-              <p className="text-xs text-slate-600">
+              <p className={submittedOrder ? "text-xs text-slate-600" : "hidden sm:block text-xs text-slate-600"}>
                 {submittedOrder
                   ? 'Seu pedido já foi enviado ao vendedor'
                   : 'Delícias da Jú • Bolos e Sobremesas'}
@@ -282,22 +301,27 @@ export const OrderModal: React.FC<OrderModalProps> = ({
             type="button"
             onClick={handleResetAndClose}
             aria-label="Fechar finalização do pedido"
-            className="shrink-0 min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-violet-50 transition-colors"
+            className="shrink-0 min-h-9 min-w-9 p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-violet-50 transition-colors"
           >
             <X className="mx-auto w-5 h-5" />
           </button>
         </div>
 
         {!submittedOrder && cart.length > 0 && (
-          <div className="flex items-center gap-2 border-b border-violet-100 px-4 py-2 text-xs" aria-label={`Etapa ${mobileStep} de 2`}>
-            <span className={`h-2 flex-1 rounded-full ${mobileStep >= 1 ? 'bg-pink-600' : 'bg-violet-100'}`} />
-            <span className={`h-2 flex-1 rounded-full ${mobileStep >= 2 ? 'bg-pink-600' : 'bg-violet-100'}`} />
-            <span className="ml-1 font-semibold text-slate-700">{mobileStep}/2</span>
-          </div>
+          <ol className="grid shrink-0 grid-cols-3 gap-1.5 border-b border-violet-100 px-3.5 py-2 sm:px-5 text-[11px] sm:text-xs" aria-label="Etapas do pedido">
+            {['Pedido', 'Pagamento', 'Entrega'].map((label, index) => (
+              <li key={label} aria-current={checkoutStep === index + 1 ? 'step' : undefined} className="min-w-0">
+                <span aria-hidden="true" className={'mb-1 block h-1.5 rounded-full ' + (checkoutStep >= index + 1 ? 'bg-pink-600' : 'bg-violet-100')} />
+                <span className={'block text-center leading-none ' + (checkoutStep === index + 1 ? 'font-bold text-pink-700' : 'font-medium text-slate-500')}>
+                  {index + 1}/3 {label}
+                </span>
+              </li>
+            ))}
+          </ol>
         )}
 
         {/* Corpo do Modal */}
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:p-5">
+        <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:p-5">
           {/* Tela de sucesso da reserva */}
           {submittedOrder ? (
             <div className="space-y-4 text-left">
@@ -466,297 +490,252 @@ export const OrderModal: React.FC<OrderModalProps> = ({
             </div>
           ) : (
             /* Formulário de Pedido */
-            <form id="checkout-order-form" onSubmit={handleSubmitOrder} className="space-y-3">
-              {/* Lista de Itens no Carrinho */}
-              <div className={mobileStep === 1 ? 'block' : 'hidden'}>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-2.5">
-                  <span className="flex items-center gap-2">
-                    <ShoppingCart className="w-4 h-4 text-pink-600" />
-                    Sacola ({activeCart.length} {activeCart.length === 1 ? 'adicionado' : 'adicionados'})
-                  </span>
-                </h3>
-
-                {cart.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-pink-200 bg-pink-50/60 p-6 text-center">
-                    <ShoppingCart className="mx-auto h-10 w-10 text-pink-400" />
-                    <p className="mt-3 text-sm font-bold text-slate-800">Seu carrinho está vazio</p>
-                    <p className="mt-1 text-xs text-slate-600">Escolha um sabor no cardápio para começar seu pedido.</p>
-                    <p className="mt-3 rounded-xl bg-white/80 px-3 py-2 text-xs font-medium text-pink-700">{emptyCartTip}</p>
-                  </div>
-                ) : (
-                <div className="space-y-1.5 max-h-[32dvh] overflow-y-auto overscroll-contain pr-1">
-                  {cart.map(item => (
-                    <div
-                      key={item.cake.id}
-                      className={`mobile-cart-item relative flex items-center justify-between p-2 rounded-xl border ${item.status === 'expired' ? 'bg-red-50 border-red-200' : 'bg-violet-50/60 border-violet-200/60'}`}
-                    >
-                      <div className="mobile-cart-info flex items-center space-x-2.5 overflow-hidden">
-                        <img
-                          src={item.cake.image_url || '/assets/cake-card.svg'}
-                          alt={item.cake.name}
-                          className="w-9 h-9 rounded-lg object-cover flex-shrink-0"
-                          referrerPolicy="no-referrer"
-                          loading="lazy"
-                          decoding="async"
-                        />
-                        <div className="truncate">
-                          <p className={`text-xs font-semibold truncate ${item.status === 'expired' ? 'text-red-700 line-through decoration-red-600 decoration-2' : 'text-slate-800'}`}>
-                            {item.cake.name}
-                          </p>
-                          {item.cake.selected_coverage && (
-                            <p className="mt-0.5 text-[11px] font-medium text-pink-700">Cobertura: {item.cake.selected_coverage.name}</p>
-                          )}
-                          <p className="text-xs text-slate-600">
-                            {item.quantity}x • R$ {item.cake.price.toFixed(2).replace('.', ',')}
-                          </p>
-                          {item.expires_at && (
-                            <p className={`mt-0.5 text-[11px] tabular-nums font-semibold ${item.status === 'expired' ? 'text-red-700' : 'text-amber-800'}`}>
-                              {item.status === 'expired' ? 'Expirou • não será comprado' : `Reservado por ${reservationClock(item.expires_at, reservationNow)}`}
-                            </p>
-                          )}
-                          {item.status === 'expired' && onRenewItem && (
-                            <button type="button" disabled={reservationBusy || isLoading} onClick={() => onRenewItem(item)} className="mt-1 text-[11px] font-semibold text-pink-700 underline disabled:opacity-40">Reservar novamente</button>
-                          )}
-                          <div className="mt-1 flex items-center gap-1 sm:hidden" aria-label={`Quantidade de ${item.cake.name}`}>
-                            <button
-                              type="button"
-                              onClick={() => onUpdateQuantity(item.cake.id, item.quantity - 1)}
-                              disabled={item.quantity <= 1 || item.status === 'expired' || reservationBusy || isLoading}
-                              aria-label={`Diminuir quantidade de ${item.cake.name}`}
-                              className="h-9 w-9 rounded-lg border border-violet-200 bg-white text-slate-700 disabled:opacity-40"
-                            >
-                              <Minus className="mx-auto h-4 w-4" />
-                            </button>
-                            <span className="min-w-8 text-center text-sm font-bold">{item.quantity}</span>
-                            <button
-                              type="button"
-                              onClick={() => onUpdateQuantity(item.cake.id, item.quantity + 1)}
-                              disabled={item.quantity >= item.cake.stock_quantity || item.status === 'expired' || reservationBusy || isLoading}
-                              aria-label={`Aumentar quantidade de ${item.cake.name}`}
-                              className="h-9 w-9 rounded-lg border border-violet-200 bg-white text-slate-700 disabled:opacity-40"
-                            >
-                              <Plus className="mx-auto h-4 w-4" />
-                            </button>
+            <form
+              id="checkout-order-form"
+              onSubmit={handleSubmitOrder}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && checkoutStep !== 3 && (e.target instanceof HTMLInputElement)) e.preventDefault();
+              }}
+            >
+              {checkoutStep === 1 && (
+                <section className="space-y-2.5" aria-label="Seu pedido">
+                  <h3 className="sr-only">Sua sacola</h3>
+                  {cart.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-pink-200 bg-pink-50/60 p-5 text-center">
+                      <ShoppingCart className="mx-auto h-10 w-10 text-pink-400" />
+                      <p className="mt-3 text-sm font-bold text-slate-800">Seu carrinho está vazio</p>
+                      <p className="mt-1 text-xs text-slate-600">Escolha um sabor no cardápio para começar seu pedido.</p>
+                      <p className="mt-3 rounded-xl bg-white/80 px-3 py-2 text-xs font-medium text-pink-700">{emptyCartTip}</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {cart.map(item => (
+                        <div key={item.cake.id} className={'flex items-start gap-2.5 rounded-xl border p-2 sm:p-3 ' + (item.status === 'expired' ? 'bg-red-50 border-red-200' : 'bg-violet-50/60 border-violet-200/60')}>
+                          <img
+                            src={item.cake.image_url || '/assets/cake-card.svg'}
+                            alt=""
+                            className="h-12 w-12 sm:h-14 sm:w-14 rounded-lg object-cover shrink-0"
+                            referrerPolicy="no-referrer"
+                            loading="lazy"
+                            decoding="async"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <p className={'min-w-0 text-xs sm:text-sm font-semibold leading-snug break-words ' + (item.status === 'expired' ? 'text-red-700 line-through decoration-red-600 decoration-2' : 'text-slate-800')}>
+                                {item.cake.name}
+                              </p>
+                              <span className={'shrink-0 text-xs sm:text-sm font-bold tabular-nums ' + (item.status === 'expired' ? 'text-red-700 line-through decoration-red-600' : 'text-pink-700')}>
+                                R$ {money(item.cake.price * item.quantity)}
+                              </span>
+                            </div>
+                            {item.cake.selected_coverage && (
+                              <p className="text-[11px] font-medium text-pink-700">Cobertura: {item.cake.selected_coverage.name}</p>
+                            )}
+                            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                              <div className="flex items-center rounded-lg border border-violet-200 bg-white" role="group" aria-label={'Quantidade de ' + item.cake.name}>
+                                <button
+                                  type="button"
+                                  onClick={() => onUpdateQuantity(item.cake.id, item.quantity - 1)}
+                                  disabled={item.quantity <= 1 || item.status === 'expired' || reservationBusy || isLoading}
+                                  aria-label={'Diminuir quantidade de ' + item.cake.name}
+                                  className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg text-slate-700 disabled:opacity-40"
+                                >
+                                  <Minus className="mx-auto h-3.5 w-3.5" />
+                                </button>
+                                <span className="min-w-5 text-center text-xs font-bold tabular-nums">{item.quantity}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => onUpdateQuantity(item.cake.id, item.quantity + 1)}
+                                  disabled={item.quantity >= item.cake.stock_quantity || item.status === 'expired' || reservationBusy || isLoading}
+                                  aria-label={'Aumentar quantidade de ' + item.cake.name}
+                                  className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg text-slate-700 disabled:opacity-40"
+                                >
+                                  <Plus className="mx-auto h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                              <span className="text-[11px] text-slate-600">{item.quantity}x • R$ {money(item.cake.price)}</span>
+                              <button
+                                type="button"
+                                onClick={() => onRemoveItem(item.cake.id)}
+                                disabled={reservationBusy || isLoading}
+                                aria-label={'Remover ' + item.cake.name + ' do carrinho'}
+                                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:text-red-500 transition-colors disabled:opacity-40"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                            {item.expires_at && (
+                              <p className={'mt-1 text-[11px] leading-tight tabular-nums font-semibold ' + (item.status === 'expired' ? 'text-red-700' : 'text-amber-800')}>
+                                {item.status === 'expired' ? 'Expirou • não será comprado' : 'Reservado por ' + reservationClock(item.expires_at, reservationNow)}
+                              </p>
+                            )}
+                            {item.status === 'expired' && onRenewItem && (
+                              <button type="button" disabled={reservationBusy || isLoading} onClick={() => onRenewItem(item)} className="mt-1 text-[11px] font-semibold text-pink-700 underline disabled:opacity-40">Reservar novamente</button>
+                            )}
                           </div>
                         </div>
-                      </div>
-
-                      <div className="mobile-cart-actions flex items-center space-x-3 flex-shrink-0">
-                        <span className={`text-xs font-bold ${item.status === 'expired' ? 'text-red-700 line-through decoration-red-600' : 'text-pink-700'}`}>
-                          R$ {(item.cake.price * item.quantity).toFixed(2).replace('.', ',')}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveItem(item.cake.id)}
-                          disabled={reservationBusy || isLoading}
-                          aria-label={`Remover ${item.cake.name} do carrinho`}
-                          className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 p-1 text-slate-500 hover:text-red-400 transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                )}
-
-                {retryUncertain && (
-                  <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-                    {errorMessage && <p role="alert" className="mb-1">{errorMessage}</p>}
-                    <p>A resposta do pedido não foi confirmada. Verifique antes de iniciar outra compra.</p>
-                    <button type="submit" formNoValidate disabled={isLoading || reservationBusy} className="mt-1 min-h-9 font-semibold underline">{isLoading ? 'Verificando...' : 'Verificar confirmação do pedido'}</button>
-                  </div>
-                )}
-                {cart.some(item => item.status === 'expired') && <p className="mt-2 text-xs text-red-700">Itens riscados foram liberados para a loja e não entram no total. Você pode concluir com os demais.</p>}
-                <p className="mt-2 text-[11px] text-slate-500">Cada produto fica reservado por 10 minutos. Alterar a quantidade não reinicia o prazo.</p>
-                <div className="flex justify-between items-center pt-3 mt-2 border-t border-violet-100 text-sm">
-                  <span className="text-slate-600">Total do Pedido:</span>
-                  <span className="text-lg font-serif font-bold text-pink-700">
-                    R$ {totalAmount.toFixed(2).replace('.', ',')}
-                  </span>
-                </div>
-                {activeCart.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setMobileStep(2)}
-                    className="mt-3 min-h-10 w-full rounded-xl bg-pink-600 px-4 py-2.5 text-sm font-semibold text-white"
-                  >
-                    Continuar para entrega
-                  </button>
-                )}
-              </div>
-
-              {activeCart.length > 0 && (
-                <div className={`mobile-checkout-details ${mobileStep === 2 ? 'space-y-3' : 'hidden'}`}>
-                  <button
-                    type="button"
-                    onClick={() => setMobileStep(1)}
-                    className="flex min-h-9 items-center gap-2 text-xs font-semibold text-pink-700"
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                    Voltar para a sacola
-                  </button>
-                  {cart.some(item => item.status === 'expired') && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700">Uma reserva expirou. O total inclui apenas os itens ainda reservados.</p>}
-                  <div className="rounded-2xl border border-pink-100 bg-gradient-to-br from-pink-50 via-white to-violet-50 p-3.5 sm:p-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <h3 className="text-lg font-serif font-bold text-pink-800">Sua sacola</h3>
-                      <span className="shrink-0 rounded-full border border-violet-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-violet-700">
-                        {activeCart.length} {activeCart.length === 1 ? 'sabor' : 'sabores'}
-                      </span>
-                    </div>
-                    <ul className="mt-2.5 max-h-[24dvh] space-y-2 overflow-y-auto overscroll-contain pr-1">
-                      {activeCart.map(item => (
-                        <li key={item.cake.id} className="flex items-start justify-between gap-3 text-sm">
-                          <span className="min-w-0 break-words text-slate-700">
-                            <span className="font-semibold text-violet-700">{item.quantity}×</span> {item.cake.name}
-                            {item.cake.selected_coverage && <span className="block text-[11px] text-pink-700">Cobertura: {item.cake.selected_coverage.name}</span>}
-                          </span>
-                          <span className="shrink-0 font-medium tabular-nums text-slate-800">R$ {money(item.cake.price * item.quantity)}</span>
-                        </li>
                       ))}
-                    </ul>
-                    <div className="mt-3 flex items-center justify-between gap-3 border-t border-dashed border-pink-200 pt-2.5">
-                      <span className="text-sm font-medium text-slate-700">Total</span>
-                      <span className="font-serif text-xl font-bold tabular-nums text-pink-700">R$ {money(totalAmount)}</span>
-                    </div>
-                  </div>
-                  <div className={paymentMethod === 'pix' ? 'rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 sm:p-4' : 'rounded-2xl border border-pink-100 bg-pink-50/50 p-3.5 sm:p-4'}>
-                    <label htmlFor="checkout-payment" className="flex items-center space-x-1.5 mb-2 text-xs font-semibold text-slate-700">
-                      <CreditCard className={paymentMethod === 'pix' ? 'w-4 h-4 text-emerald-600' : 'w-4 h-4 text-pink-600'} />
-                      <span>Forma de pagamento *</span>
-                    </label>
-                    <select
-                      id="checkout-payment"
-                      required
-                      value={paymentMethod}
-                      onChange={e => {
-                        if (e.target.value === 'pix' || e.target.value === 'credito') {
-                          setPaymentMethod(e.target.value);
-                        }
-                      }}
-                      className="w-full min-h-11 px-3 py-2 rounded-xl bg-white border border-violet-200 text-slate-900 text-base sm:text-sm focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100"
-                    >
-                      <option value="credito">Crédito/débito</option>
-                      <option value="pix">PIX — pagar antes da entrega</option>
-                    </select>
-                    <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                      {paymentMethod === 'pix'
-                        ? 'Após enviar, você receberá o código PIX para copiar e pagar.'
-                        : 'Por aproximação, no ato da entrega.'}
-                    </p>
-                  </div>
-
-                  {/* Erro se houver */}
-                  {errorMessage && (
-                     <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm sm:text-xs">
-                      {errorMessage}
                     </div>
                   )}
 
-                  {/* Dados do Cliente (Em conformidade com a LGPD: estritamente mínimos) */}
-                  <div className="space-y-3 rounded-2xl border border-violet-100 bg-white p-3.5 shadow-sm sm:p-4">
-                <div>
-                  <h3 className="text-lg font-serif font-bold text-pink-800">Dados para Confirmação e Entrega</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">Informe onde devemos entregar suas delícias.</p>
-                </div>
+                  {retryUncertain && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+                      {errorMessage && <p role="alert" className="mb-1">{errorMessage}</p>}
+                      <p>A resposta do pedido não foi confirmada. Verifique antes de iniciar outra compra.</p>
+                      <button type="submit" formNoValidate disabled={isLoading || reservationBusy} className="mt-1 min-h-9 font-semibold underline">{isLoading ? 'Verificando...' : 'Verificar confirmação do pedido'}</button>
+                    </div>
+                  )}
+                  {cart.some(item => item.status === 'expired') && <p className="text-xs text-red-700">Itens riscados foram liberados para a loja e não entram no total. Você pode concluir com os demais.</p>}
+                  {cart.length > 0 && <p className="text-[11px] leading-snug text-slate-500">Cada produto fica reservado por 10 minutos. Alterar a quantidade não reinicia o prazo.</p>}
+                </section>
+              )}
 
-<div className="grid gap-2.5 sm:grid-cols-2">
-                <div>
-                  <label className="text-xs font-medium text-slate-700 mb-1.5 flex items-center space-x-1.5">
-                    <User className="w-3 h-3 text-pink-600" />
-                    <span>Seu Nome *</span>
-                  </label>
-                  <input
-                    type="text"
-                    autoComplete="name"
-                    required
-                    maxLength={80}
-                    value={customerName}
-                    onChange={e => setCustomerName(e.target.value)}
-                    placeholder="Ex: Maria Oliveira"
-                    className="w-full min-w-0 min-h-11 px-3 py-2 rounded-xl bg-violet-50/60 border border-violet-200 text-slate-900 text-base sm:text-sm transition-colors focus:bg-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-medium text-slate-700 mb-1.5 flex items-center space-x-1.5">
-                    <Phone className="w-3 h-3 text-pink-600" />
-                    <span>WhatsApp / Telefone para Contato *</span>
-                  </label>
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel-national"
-                    required
-                    maxLength={25}
-                    value={customerPhone}
-                    onChange={e => setCustomerPhone(e.target.value)}
-                    placeholder="(27) 99999-9999"
-                    className="w-full min-w-0 min-h-11 px-3 py-2 rounded-xl bg-violet-50/60 border border-violet-200 text-slate-900 text-base sm:text-sm transition-colors focus:bg-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100"
-                  />
-                </div>
-
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-slate-700 mb-1.5 flex items-center space-x-1.5">
-                    <MapPin className="w-3 h-3 text-pink-600" />
-                    <span>Local de Entrega no Condomínio *</span>
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      required
-                      value={deliveryBlock}
-                      onChange={e => setDeliveryBlock(e.target.value)}
-                      aria-label="Bloco"
-                      className="w-full min-w-0 min-h-11 px-3 py-2 rounded-xl bg-violet-50/60 border border-violet-200 text-slate-900 text-base sm:text-sm transition-colors focus:bg-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100"
-                    >
-                      <option value="">Bloco</option>
-                      {['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map(block => (
-                        <option key={block} value={block}>
-                          Bloco {block}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      required
-                      maxLength={30}
-                      value={deliveryApartment}
-                      onChange={e => setDeliveryApartment(e.target.value)}
-                      placeholder="APT"
-                      aria-label="Apartamento"
-                      className="w-full min-w-0 min-h-11 px-3 py-2 rounded-xl bg-violet-50/60 border border-violet-200 text-slate-900 text-base sm:text-sm transition-colors focus:bg-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100"
-                    />
+              {checkoutStep === 2 && activeCart.length > 0 && (
+                <section className="space-y-2.5 sm:space-y-3" aria-label="Forma de pagamento">
+                  <button type="button" onClick={() => changeStep(1)} disabled={isLoading} className="flex min-h-8 items-center gap-1.5 text-xs font-semibold text-pink-700 disabled:opacity-50">
+                    <ArrowLeft className="h-4 w-4" />
+                    Voltar para a sacola
+                  </button>
+                  <h3 className="text-base sm:text-lg font-serif font-bold text-pink-800">Forma de pagamento</h3>
+                  {cart.some(item => item.status === 'expired') && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700">Uma reserva expirou. O total inclui apenas os itens ainda reservados.</p>}
+                  <div className="space-y-2.5" role="radiogroup" aria-label="Forma de pagamento">
+                    <label className={'flex cursor-pointer items-center gap-3 rounded-xl border-2 p-3 sm:p-4 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-emerald-400 ' + (paymentMethod === 'pix' ? 'border-emerald-500 bg-emerald-50' : 'border-violet-100 bg-white hover:border-emerald-200')}>
+                      <input type="radio" name="checkout-payment" value="pix" checked={paymentMethod === 'pix'} onChange={() => setPaymentMethod('pix')} className="sr-only" />
+                      <span className={'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ' + (paymentMethod === 'pix' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600')}>
+                        <QrCode className="h-5 w-5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-bold text-slate-900">PIX</span>
+                        <span className="block text-xs leading-snug text-slate-600">Pague na hora com PIX Copia e Cola ao finalizar</span>
+                      </span>
+                      <span className={'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ' + (paymentMethod === 'pix' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white')}>
+                        {paymentMethod === 'pix' && <Check className="h-3.5 w-3.5" />}
+                      </span>
+                    </label>
+                    <label className={'flex cursor-pointer items-center gap-3 rounded-xl border-2 p-3 sm:p-4 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-pink-400 ' + (paymentMethod === 'credito' ? 'border-pink-500 bg-pink-50' : 'border-violet-100 bg-white hover:border-pink-200')}>
+                      <input type="radio" name="checkout-payment" value="credito" checked={paymentMethod === 'credito'} onChange={() => setPaymentMethod('credito')} className="sr-only" />
+                      <span className={'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ' + (paymentMethod === 'credito' ? 'bg-pink-100 text-pink-700' : 'bg-slate-100 text-slate-600')}>
+                        <CreditCard className="h-5 w-5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-bold text-slate-900">Crédito/débito</span>
+                        <span className="block text-xs leading-snug text-slate-600">Por aproximação, no ato da entrega</span>
+                      </span>
+                      <span className={'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ' + (paymentMethod === 'credito' ? 'border-pink-600 bg-pink-600 text-white' : 'border-slate-300 bg-white')}>
+                        {paymentMethod === 'credito' && <Check className="h-3.5 w-3.5" />}
+                      </span>
+                    </label>
                   </div>
-                </div>
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-violet-50 px-3 py-2 text-sm">
+                    <span className="text-slate-600">Total do pedido</span>
+                    <span className="font-serif text-base font-bold tabular-nums text-pink-700">R$ {money(totalAmount)}</span>
+                  </div>
+                  {errorMessage && <div role="alert" className="p-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">{errorMessage}</div>}
+                </section>
+              )}
 
-                <details className="rounded-xl border border-violet-100 bg-violet-50/40 p-3">
-                  <summary className="cursor-pointer text-xs font-medium text-slate-700">Observações (opcional)</summary>
-                  <label className="sr-only" htmlFor="checkout-notes">Observações do pedido</label>
-                  <textarea id="checkout-notes" rows={2} maxLength={250} value={notes}
-                    onChange={e => setNotes(e.target.value)} placeholder="Recado ou orientação para entrega"
-                    className="mt-2 w-full resize-none rounded-xl border border-violet-200 bg-white p-2.5 text-base sm:text-sm focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100" />
-                </details>
+              {checkoutStep === 3 && activeCart.length > 0 && (
+                <section className="space-y-2.5 sm:space-y-3" aria-label="Dados de entrega">
+                  <button type="button" onClick={() => changeStep(2)} disabled={isLoading} className="flex min-h-8 items-center gap-1.5 text-xs font-semibold text-pink-700 disabled:opacity-50">
+                    <ArrowLeft className="h-4 w-4" />
+                    Voltar para pagamento
+                  </button>
+                  <p className="truncate whitespace-nowrap rounded-xl border border-violet-100 bg-violet-50 px-3 py-2 text-xs sm:text-sm font-semibold text-violet-800">
+                    {activeCart.length} {activeCart.length === 1 ? 'sabor' : 'sabores'} • {paymentMethod === 'pix' ? 'PIX' : 'Crédito/débito'} • R$ {money(totalAmount)}
+                  </p>
+                  {cart.some(item => item.status === 'expired') && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700">Uma reserva expirou. O total inclui apenas os itens ainda reservados.</p>}
+                  {errorMessage && (
+                    <div role="alert" className="p-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">{errorMessage}</div>
+                  )}
+
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="checkout-name" className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                        <User className="h-3 w-3 text-pink-600" />
+                        <span>Seu Nome *</span>
+                      </label>
+                      <input id="checkout-name" type="text" autoComplete="name" required maxLength={80}
+                        value={customerName} onChange={e => setCustomerName(e.target.value)} placeholder="Ex: Maria Oliveira"
+                        className="block h-10 sm:h-11 w-full min-w-0 px-3 py-2 rounded-xl bg-violet-50/60 border border-violet-200 text-slate-900 text-base sm:text-sm focus:bg-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100" />
+                    </div>
+                    <div>
+                      <label htmlFor="checkout-phone" className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                        <Phone className="h-3 w-3 text-pink-600" />
+                        <span>WhatsApp *</span>
+                      </label>
+                      <input id="checkout-phone" type="tel" inputMode="tel" autoComplete="tel-national" required maxLength={25}
+                        value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} placeholder="(27) 99999-9999"
+                        className="block h-10 sm:h-11 w-full min-w-0 px-3 py-2 rounded-xl bg-violet-50/60 border border-violet-200 text-slate-900 text-base sm:text-sm focus:bg-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100" />
+                    </div>
                   </div>
 
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor="checkout-block" className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                        <MapPin className="h-3 w-3 text-pink-600" />
+                        <span>Bloco *</span>
+                      </label>
+                      <select id="checkout-block" required value={deliveryBlock} onChange={e => setDeliveryBlock(e.target.value)} aria-label="Bloco"
+                        className="block h-10 sm:h-11 w-full min-w-0 px-3 py-2 rounded-xl bg-violet-50/60 border border-violet-200 text-slate-900 text-base sm:text-sm focus:bg-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100">
+                        <option value="">Bloco</option>
+                        {['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map(block => (
+                          <option key={block} value={block}>Bloco {block}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="checkout-apartment" className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                        <MapPin className="h-3 w-3 text-pink-600" />
+                        <span>Apartamento *</span>
+                      </label>
+                      <input id="checkout-apartment" type="text" required maxLength={30} value={deliveryApartment}
+                        onChange={e => setDeliveryApartment(e.target.value)} placeholder="APT" aria-label="Apartamento"
+                        className="block h-10 sm:h-11 w-full min-w-0 px-3 py-2 rounded-xl bg-violet-50/60 border border-violet-200 text-slate-900 text-base sm:text-sm focus:bg-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100" />
+                    </div>
+                  </div>
 
-                </div>
+                  <div>
+                    <label htmlFor="checkout-notes" className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                      <FileText className="h-3 w-3 text-pink-600" />
+                      <span>Observações (opcional)</span>
+                    </label>
+                    <textarea id="checkout-notes" rows={2} maxLength={250} value={notes}
+                      onChange={e => setNotes(e.target.value)} placeholder="Recado ou orientação para entrega"
+                      className="block h-[3.5rem] w-full resize-none rounded-xl border border-violet-200 bg-white px-3 py-1.5 text-base sm:text-sm leading-tight focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100" />
+                  </div>
+                </section>
               )}
             </form>
           )}
         </div>
-        {!submittedOrder && cart.length > 0 && mobileStep === 2 && (
-          <div className="shrink-0 border-t border-violet-100 bg-white px-3 pt-2 pb-[max(.625rem,env(safe-area-inset-bottom))] sm:px-4">
-            <button type="submit" form="checkout-order-form" id="btn-confirm-order-submit" disabled={isLoading || reservationBusy || activeCart.length === 0}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-pink-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-pink-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400 focus-visible:ring-offset-2 disabled:opacity-50">
-              <Send className="h-4 w-4" />
-              {isLoading ? 'Confirmando reserva...' : 'Confirmar reserva'}
-              {!isLoading && <span className="whitespace-nowrap border-l border-white/40 pl-2 tabular-nums">R$ {money(totalAmount)}</span>}
-            </button>
-            <p className="mt-1.5 flex items-center justify-center gap-1 text-center text-[11px] text-slate-500">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-              <span>Seus dados são usados apenas para confirmar e entregar este pedido.</span>
-            </p>
+        {!submittedOrder && cart.length > 0 && (
+          <div className="shrink-0 space-y-1.5 border-t border-violet-100 bg-white px-3.5 pt-2 pb-[max(.625rem,env(safe-area-inset-bottom))] sm:px-5 sm:pt-3">
+            {checkoutStep === 1 && (
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="text-slate-600">Total do pedido ({activeCart.length} {activeCart.length === 1 ? 'sabor' : 'sabores'})</span>
+                <span className="text-lg font-serif font-bold tabular-nums text-pink-700">R$ {money(totalAmount)}</span>
+              </div>
+            )}
+            {checkoutStep !== 3 ? (
+              <button key="checkout-next" type="button"
+                onClick={() => changeStep(checkoutStep === 1 ? 2 : 3)}
+                disabled={isLoading || reservationBusy || activeCart.length === 0}
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-pink-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-pink-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400 focus-visible:ring-offset-2 disabled:opacity-50">
+                {checkoutStep === 1 ? 'Continuar para pagamento →' : 'Continuar para entrega →'}
+              </button>
+            ) : (
+              <>
+                <button key="checkout-submit" type="submit" form="checkout-order-form" id="btn-confirm-order-submit" disabled={isLoading || reservationBusy || activeCart.length === 0}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-pink-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-pink-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-400 focus-visible:ring-offset-2 disabled:opacity-50">
+                  <Send className="h-4 w-4" />
+                  {isLoading ? 'Confirmando reserva...' : 'Confirmar reserva | R$ ' + money(totalAmount)}
+                </button>
+                <p className="flex items-center justify-center gap-1 text-center text-[11px] leading-tight text-slate-500">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span>Seus dados são usados apenas para confirmar e entregar este pedido.</span>
+                </p>
+              </>
+            )}
           </div>
         )}
       </motion.div>
