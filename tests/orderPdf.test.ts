@@ -17,7 +17,7 @@ function pdfText(pdf: string): string {
 test('PDF preserva acentos, dados do pedido, valores e horário de São Paulo', () => {
   const pdf = new TextDecoder().decode(createOrderPdf(order));
   const text = pdfText(pdf);
-  for (const expected of ['Delícias da Jú', 'Bolo de maçã', 'Cliente Fictício', 'Apartamento 101', '19/10/2026, 22:30', 'R$ 42,00', 'Crédito', 'Sem açúcar', '1 / 1']) {
+  for (const expected of ['Delícias da Jú', 'Bolo de maçã', 'Cliente Fictício', 'Apartamento 101', '19/10/2026, 22:30', 'R$ 42,00', 'Débito/crédito por aproximação', 'Sem açúcar', '1 / 1']) {
     assert.ok(text.includes(expected), expected);
   }
   assert.ok(text.includes('(27) 90000-0000'), 'inclui o WhatsApp necessário para combinar a entrega');

@@ -691,7 +691,7 @@ apiRouter.post('/orders', async (req: Request, res: Response) => {
     }
 
     if (payment_method !== 'pix' && payment_method !== 'credito') {
-      res.status(400).json({ error: 'Selecione PIX ou CRÉDITO/DÉBITO como forma de pagamento.' });
+      res.status(400).json({ error: 'Selecione PIX ou Débito/crédito por aproximação como forma de pagamento.' });
       return;
     }
 

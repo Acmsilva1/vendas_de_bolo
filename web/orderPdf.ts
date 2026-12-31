@@ -201,7 +201,7 @@ export function createOrderPdf(order: Order, logo?: PdfLogo | null): Uint8Array 
   detail('Cliente', order.customer_name);
   detail('WhatsApp', formatPhone(order.customer_phone));
   detail('Endereço', 'Bloco ' + order.delivery_block + ' - Apartamento ' + order.delivery_apartment);
-  detail('Forma de Pagamento', order.payment_method === 'pix' ? 'PIX' : 'Crédito/débito');
+  detail('Forma de Pagamento', order.payment_method === 'pix' ? 'PIX' : 'Débito/crédito por aproximação');
 
   y += 5;
   ensure(86);

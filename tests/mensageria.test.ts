@@ -106,7 +106,7 @@ test('formata a mensagem completa sem dados sensíveis', () => {
   }
 
   const card = formatOrderMensageriaMessage({ ...order, payment_method: 'credito', notes: '', delivery_apartment: '' });
-  assert.ok(card.includes('💳 *Pagamento:* Cartão de crédito'));
+  assert.ok(card.includes('💳 *Pagamento:* Débito/crédito por aproximação'));
   assert.ok(!card.includes('📝 *Observações:*'));
   assert.ok(card.includes('📍 *Entrega:* Bloco C\n'));
 

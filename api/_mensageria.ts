@@ -59,7 +59,7 @@ export function formatOrderMensageriaMessage(order: MensageriaOrder): string {
   const customer = oneLine(order.customer_name) || 'Não informado';
   const delivery = deliveryParts(order).join(' • ') || 'A combinar';
   const items = (order.items || []).map(item => '▪️ ' + item.quantity + '× ' + shorten(oneLine(item.cake_name), 120) + ' — R$ ' + formatMoney(item.subtotal));
-  const payment = order.payment_method === 'pix' ? 'PIX' : 'Cartão de crédito';
+  const payment = order.payment_method === 'pix' ? 'PIX' : 'Débito/crédito por aproximação';
   const notes = cleanText(order.notes).replace(/\n{3,}/g, '\n\n');
   const link = buildCustomerWhatsappLink(order);
   const phone = normalizeWhatsappPhone(order.customer_phone);

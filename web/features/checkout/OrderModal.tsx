@@ -467,7 +467,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                       Forma de pagamento
                     </dt>
                     <dd className="mt-1 text-sm font-semibold text-slate-800">
-                      {submittedOrder.payment_method === 'pix' ? 'PIX' : 'Crédito/débito'}
+                      {submittedOrder.payment_method === 'pix' ? 'PIX' : 'Débito/crédito por aproximação'}
                     </dd>
                     {submittedOrder.payment_method !== 'pix' && (
                       <dd className="mt-0.5 text-xs text-slate-600">Crédito ou débito por aproximação na entrega.</dd>
@@ -636,7 +636,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         <CreditCard className="h-5 w-5" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-bold text-slate-900">Crédito/débito</span>
+                        <span className="block text-sm font-bold text-slate-900">Débito/crédito por aproximação</span>
                         <span className="block text-xs leading-snug text-slate-600">Por aproximação, no ato da entrega</span>
                       </span>
                       <span className={'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ' + (paymentMethod === 'credito' ? 'border-pink-600 bg-pink-600 text-white' : 'border-slate-300 bg-white')}>
@@ -659,7 +659,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                     Voltar para pagamento
                   </button>
                   <p className="truncate whitespace-nowrap rounded-xl border border-violet-100 bg-violet-50 px-3 py-2 text-xs sm:text-sm font-semibold text-violet-800">
-                    {activeCart.length} {activeCart.length === 1 ? 'sabor' : 'sabores'} • {paymentMethod === 'pix' ? 'PIX' : 'Crédito/débito'} • R$ {money(totalAmount)}
+                    {activeCart.length} {activeCart.length === 1 ? 'sabor' : 'sabores'} • {paymentMethod === 'pix' ? 'PIX' : 'Débito/crédito por aproximação'} • R$ {money(totalAmount)}
                   </p>
                   {cart.some(item => item.status === 'expired') && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700">Uma reserva expirou. O total inclui apenas os itens ainda reservados.</p>}
                   {errorMessage && (
