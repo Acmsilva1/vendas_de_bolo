@@ -231,7 +231,7 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                 </div>
 
                 {/* Conteúdo e Informações */}
-                <div className="flex min-w-0 flex-1 flex-col justify-between">
+                <div className="catalog-card-content flex min-w-0 flex-1 flex-col justify-between">
                   <div className="min-w-0">
                     <h3 className="line-clamp-2 break-words text-base font-semibold leading-tight text-slate-900">
                       {selectedCoverage?.name || cake.name}
