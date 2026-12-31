@@ -97,8 +97,7 @@ BEGIN
         SELECT sum(quantidade) FROM vendas_de_bolo.reservas_carrinho WHERE bolo_id = c.id AND expira_em > clock_timestamp()), 0) THEN
         RETURN jsonb_build_object('reservation_conflict', true, 'error', 'Há unidades reservadas. Aguarde a expiração antes de reduzir o estoque.');
       END IF;
-      IF p_data->>'category' = 'bolos_cobertura' OR c.categoria = 'bolos_cobertura' THEN
-        IF COALESCE(p_data->>'category', c.categoria) = 'bolos_cobertura' THEN
+      IF COALESCE(p_data->>'category', c.categoria) = 'bolos_cobertura' THEN
       BEGIN
         base_id := COALESCE(NULLIF(p_data->>'base_cake_id', '')::integer, c.bolo_base_id);
         coverage_id := COALESCE(NULLIF(p_data->>'coverage_id', '')::integer, c.cobertura_id);
@@ -148,15 +147,5 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.vendas_backend(text,jsonb) FROM PUBLIC;
-DO $$ DECLARE role_name text; BEGIN
-  FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
-      EXECUTE format('REVOKE ALL ON FUNCTION public.vendas_backend(text,jsonb) FROM %I', role_name);
-    END IF;
-  END LOOP;
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    GRANT EXECUTE ON FUNCTION public.vendas_backend(text,jsonb) TO service_role;
-  END IF;
-END $$;
 NOTIFY pgrst, 'reload schema';
 COMMIT;

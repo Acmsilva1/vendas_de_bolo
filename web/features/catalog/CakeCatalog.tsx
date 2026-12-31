@@ -268,7 +268,7 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                     ) : (
                        <div className="catalog-card-controls flex flex-row items-stretch gap-1.5">
                         {/* Seletor de Quantidade */}
-                        <div className="catalog-quantity-picker flex h-9 w-[4.5rem] shrink-0 items-center justify-between rounded-lg border border-violet-200 bg-violet-50 p-0.5 sm:w-24">
+                        <div className="catalog-quantity-picker flex h-9 w-[4rem] shrink-0 items-center justify-between rounded-lg border border-violet-200 bg-violet-50 p-0.5 sm:w-24">
                           <button
                             type="button"
                             onClick={() => handleQtyChange(cake.id, -1, displayStock)}
@@ -313,10 +313,10 @@ export const CakeCatalog: React.FC<CakeCatalogProps> = ({
                             setPendingAdd({ cake: item, quantity: currentQty });
                           }}
                           disabled={reservationBusy}
-                          className="flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-pink-600 px-2 py-1 text-[10px] font-semibold text-white shadow-sm transition-all hover:bg-pink-500 active:scale-98 sm:text-xs"
+                          className="flex min-h-9 min-w-[5.25rem] flex-1 items-center justify-center gap-1 rounded-lg bg-pink-600 px-2 py-1 text-[11px] font-semibold text-white shadow-sm transition-all hover:bg-pink-500 active:scale-98 sm:min-w-24 sm:text-xs"
                         >
                           <ShoppingBag className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-                          <span className="truncate">{pendingReservationId === (selectedCoverage?.id ?? cake.id) ? 'Reservando...' : 'Adicionar'}</span>
+                          <span className="whitespace-nowrap">{pendingReservationId === (selectedCoverage?.id ?? cake.id) ? 'Reservando...' : 'Adicionar'}</span>
                         </button>
                       </div>
                     )}
